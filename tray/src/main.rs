@@ -133,6 +133,15 @@ fn stay_out_of_the_dock(event_loop: &mut tao::event_loop::EventLoop<TrayEvent>) 
 #[cfg(not(target_os = "macos"))]
 fn stay_out_of_the_dock(_event_loop: &mut tao::event_loop::EventLoop<TrayEvent>) {}
 
+fn stop_server(server: &Arc<Mutex<Option<Child>>>) {
+    if let Ok(mut slot) = server.lock() {
+        if let Some(child) = slot.as_mut() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
 fn open(url: &str) {
     let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
     let _ = Command::new(opener).arg(url).spawn();
@@ -155,6 +164,11 @@ fn main() {
     }
     let url = settings.url.clone();
     thread::spawn(move || watch(url, watch_proxy));
+    let on_signal = Arc::clone(&server);
+    let _ = ctrlc::set_handler(move || {
+        stop_server(&on_signal);
+        std::process::exit(0);
+    });
 
     let status = MenuItem::new("Connecting to your desk", false, None);
     let open_item = MenuItem::new("Open Review Desk", true, None);
@@ -187,11 +201,7 @@ fn main() {
             }
             tao::event::Event::UserEvent(TrayEvent::Menu(menu_event)) if menu_event.id == open_id => open(&page),
             tao::event::Event::UserEvent(TrayEvent::Menu(menu_event)) if menu_event.id == quit_id => {
-                if let Ok(mut slot) = server.lock() {
-                    if let Some(child) = slot.as_mut() {
-                        let _ = child.kill();
-                    }
-                }
+                stop_server(&server);
                 *control_flow = ControlFlow::Exit;
             }
             _ => {}

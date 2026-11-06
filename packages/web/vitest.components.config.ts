@@ -13,7 +13,7 @@ export default defineConfig({
     browser: {
       enabled: true,
       headless: true,
-      provider: playwright({ launchOptions: { channel: "chrome", chromiumSandbox: true } }),
+      provider: playwright({ launchOptions: { channel: "chrome", chromiumSandbox: process.env["CI"] !== "true" } }),
       instances: [{ browser: "chromium" }],
       connectTimeout: 60_000
     },

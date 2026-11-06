@@ -4,7 +4,7 @@ import { Text } from "@review-desk/contract/Ids.ts"
 import { Command, given, message, model, story } from "foldkit/story"
 import { OpenInSidediff } from "./commands.ts"
 import { Message } from "./message.ts"
-import { connecting, laneCards, readyCount, readyGroups, workingCount } from "./model.ts"
+import { connecting, laneCards, polledText, readyCount, readyGroups, workingCount } from "./model.ts"
 import { update } from "./update.ts"
 
 const live = { ...connecting, connection: "live" as const, board: busyBoard }
@@ -85,5 +85,10 @@ describe("what goes where on the board", () => {
     expect(readyGroups({ ...quietBoard, cards: [{ ...reviewingCard, stage: "ready", triage: null }] })).toEqual([
       { verdict: "look", cards: [{ ...reviewingCard, stage: "ready", triage: null }] }
     ])
+  })
+
+  it("says when the desk last checked, or that it has not yet", () => {
+    expect(polledText({ ...busyBoard, polledAt: null })).toBe("Not checked yet")
+    expect(polledText(busyBoard)).toMatch(/^Checked \d{1,2}:\d{2}/)
   })
 })

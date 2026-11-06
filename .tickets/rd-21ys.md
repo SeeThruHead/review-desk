@@ -17,3 +17,9 @@ One shared contract module; RPC over HTTP with a streaming board subscription us
 
 Contract fixtures decode; stream survives client reconnects without growth (covered by the soak ticket).
 
+
+## Notes
+
+**2026-11-06T03:21:35Z**
+
+Spike A did not exit on SIGTERM while a browser held the RPC stream open (BunHttpServer waits for open connections). Shutdown must end live streams and exit promptly; the tray's restart depends on it.

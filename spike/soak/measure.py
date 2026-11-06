@@ -139,7 +139,7 @@ def idle_and_polling(name):
 
 def mocks():
     return [
-        subprocess.Popen([sys.executable, "-I", f"{HERE}/mock_github.py", FIXTURE, str(spike["mock"])], start_new_session=True)
+        subprocess.Popen([sys.executable, "-I", f"{HERE}/mock_github.py", FIXTURE, str(spike["mock"]), f"{OUT}/polls-{spike['mock']}.txt"], start_new_session=True)
         for spike in SPIKES.values()
     ]
 

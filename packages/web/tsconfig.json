@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "paths": {
+      "@sth-ui/core/*": ["../../../sth-ui/packages/core/src/*"],
+      "@sth-ui/icons/*": ["../../../sth-ui/packages/icons/src/*"]
+    }
+  },
+  "include": ["src", ".storybook", "*.ts"]
+}

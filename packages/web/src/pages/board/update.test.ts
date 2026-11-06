@@ -1,0 +1,89 @@
+import { describe, expect, it } from "@effect/vitest"
+import { busyBoard, lookCard, quietBoard, reviewingCard } from "@review-desk/contract/Sample.testing.ts"
+import { Text } from "@review-desk/contract/Ids.ts"
+import { Command, given, message, model, story } from "foldkit/story"
+import { OpenInSidediff } from "./commands.ts"
+import { Message } from "./message.ts"
+import { connecting, laneCards, readyCount, readyGroups, workingCount } from "./model.ts"
+import { update } from "./update.ts"
+
+const live = { ...connecting, connection: "live" as const, board: busyBoard }
+
+describe("the board page", () => {
+  it("shows the board as soon as the desk sends it, and keeps the last board when the connection drops", () => {
+    story(
+      update,
+      given(connecting),
+      message(Message.ReceivedBoard({ board: busyBoard })),
+      model((m) => {
+        expect(m.connection).toBe("live")
+        expect(m.board).toEqual(busyBoard)
+      }),
+      message(Message.LostConnection()),
+      model((m) => {
+        expect(m.connection).toBe("lost")
+        expect(m.board).toEqual(busyBoard)
+      }),
+      message(Message.ReceivedBoard({ board: quietBoard })),
+      model((m) => {
+        expect(m.connection).toBe("live")
+        expect(m.board).toEqual(quietBoard)
+      }),
+      Command.expectNone()
+    )
+  })
+
+  it("opens a pull request in sidediff and says so when sidediff fails", () => {
+    story(
+      update,
+      given(live),
+      message(Message.ClickedOpenInSidediff({ key: lookCard.key })),
+      Command.expectExact(OpenInSidediff({ key: lookCard.key })),
+      Command.resolve(
+        OpenInSidediff({ key: lookCard.key }),
+        Message.FailedToOpenInSidediff({ reason: Text.make("sidediff is not installed") })
+      ),
+      model((m) => expect(m.notice).toBe("sidediff is not installed")),
+      message(Message.DismissedNotice()),
+      model((m) => expect(m.notice).toBeNull()),
+      message(Message.ClickedOpenInSidediff({ key: lookCard.key })),
+      Command.resolve(OpenInSidediff({ key: lookCard.key }), Message.OpenedInSidediff()),
+      model((m) => expect(m.notice).toBeNull()),
+      Command.expectNone()
+    )
+  })
+})
+
+describe("what goes where on the board", () => {
+  it("groups the ready queue by verdict in the desk's order and puts every other card in its lane", () => {
+    const groups = readyGroups(busyBoard)
+    expect(groups.map((group) => [group.verdict, group.cards.map((card) => card.number)])).toEqual([
+      ["architecture", [212]],
+      ["look", [215]],
+      ["skim", [88]]
+    ])
+
+    const lanes = laneCards(busyBoard)
+    expect(lanes.map((lane) => [lane.lane, lane.cards.map((card) => card.number)])).toEqual([
+      ["waiting", [43]],
+      ["requested", [90, 3]],
+      ["reviewing", [218]],
+      ["talking", [41, 7]],
+      ["with-them", [86]],
+      ["reviewed", [201]],
+      ["merged", [5]]
+    ])
+  })
+
+  it("counts agents working and keeps ready cards the desk has not ordered yet at the end", () => {
+    expect(readyCount(busyBoard)).toBe(3)
+    expect(workingCount(busyBoard)).toBe(2)
+    expect(workingCount(quietBoard)).toBe(0)
+    const unordered = { ...busyBoard, ready: [] }
+    expect(readyGroups(unordered).flatMap((group) => group.cards.map((card) => card.number))).toEqual([212, 215, 88])
+    expect(laneCards(quietBoard).every((lane) => lane.cards.length === 0)).toBe(true)
+    expect(readyGroups({ ...quietBoard, cards: [{ ...reviewingCard, stage: "ready", triage: null }] })).toEqual([
+      { verdict: "look", cards: [{ ...reviewingCard, stage: "ready", triage: null }] }
+    ])
+  })
+})

@@ -1,0 +1,44 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: [".tickets/**", "**/*.md"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: homelab
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble
+    env:
+      CI: "true"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check out sth-ui beside the repo
+        env:
+          KEY: ${{ secrets.STH_UI_DEPLOY_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/sth-ui
+          chmod 600 ~/.ssh/sth-ui
+          GIT_SSH_COMMAND="ssh -i ~/.ssh/sth-ui -o StrictHostKeyChecking=accept-new" \
+            git clone --depth 1 ssh://git@gitea.sthloc.vip:2223/sth/sth-ui.git ../sth-ui
+
+      - name: Install Bun
+        run: |
+          curl -fsSL https://bun.sh/install | bash -s "bun-v1.3.12"
+          echo "$HOME/.bun/bin" >> "$GITHUB_PATH"
+
+      - name: Install dependencies
+        run: |
+          bun install --frozen-lockfile
+          (cd ../sth-ui && bun install --frozen-lockfile --ignore-scripts)
+
+      - name: Install Chrome for the component tests
+        run: bunx playwright install chrome
+
+      - name: Check every package
+        run: bun run check

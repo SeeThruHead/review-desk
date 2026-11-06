@@ -47,7 +47,7 @@ jobs:
   binaries:
     runs-on: homelab
     needs: check
-    if: github.event_name == 'push'
+    if: github.event_name != 'pull_request'
     container:
       image: mcr.microsoft.com/playwright:v1.64.1-noble
     steps:

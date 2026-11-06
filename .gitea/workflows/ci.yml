@@ -29,6 +29,7 @@ jobs:
 
       - name: Install Bun
         run: |
+          apt-get update -qq && apt-get install -y -qq unzip > /dev/null
           curl -fsSL https://bun.sh/install | bash -s "bun-v1.3.12"
           echo "$HOME/.bun/bin" >> "$GITHUB_PATH"
 

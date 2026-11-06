@@ -32,6 +32,19 @@ describe("the desk's own records", () => {
       })
     )
 
+    it.effect("remembers what each branch's CI has done, replacing it on every look", () =>
+      Effect.gen(function* () {
+        const repo = yield* DeskRepo
+        yield* repo.saveBranch("sth/homelab@main", { done: [1], failing: ["ci.yml"] })
+        yield* repo.saveBranch("sth/homelab@main", { done: [1, 2], failing: [] })
+        yield* repo.saveBranch("sth/mealops@main", { done: [], failing: [] })
+        const branches = yield* repo.branches
+
+        expect(branches.get("sth/homelab@main")).toEqual({ done: [1, 2], failing: [] })
+        expect(branches.size).toBe(2)
+      })
+    )
+
     it.effect("reports a broken database as the repository's own error", () =>
       Effect.gen(function* () {
         const repo = yield* DeskRepo

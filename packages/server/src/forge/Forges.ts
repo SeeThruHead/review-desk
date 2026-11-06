@@ -26,6 +26,8 @@ export const ForgesLive = Layer.effect(
             .pipe(Effect.flatMap((token) => giteaClient(config.gitea?.url ?? "", token.trim())))
         : null
 
-    return Forges.of({ github, gitea })
+    const giteaHost = config.gitea === null ? null : new URL(config.gitea.url).host
+
+    return Forges.of({ github, gitea, giteaHost })
   })
 )

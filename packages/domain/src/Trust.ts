@@ -5,7 +5,7 @@ export type TrustRules = {
   readonly people: ReadonlyArray<Login>
 }
 
-export const isTrustedRepo = (rules: TrustRules, forge: Forge, repo: RepoSlug): boolean =>
+export const isTrustedRepo = (rules: Pick<TrustRules, "repos">, forge: Forge, repo: RepoSlug): boolean =>
   rules.repos.some((entry) => entry.forge === forge && entry.slug.toLowerCase() === repo.toLowerCase())
 
 export const isTrustedPerson = (rules: TrustRules, login: Login): boolean =>

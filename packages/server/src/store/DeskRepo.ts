@@ -1,5 +1,6 @@
 import { Settled, Triage } from "@review-desk/contract/Board.ts"
 import { type PrKey, SessionName } from "@review-desk/contract/Ids.ts"
+import { SeenBranch } from "@review-desk/domain/Branches.ts"
 import { Context, DateTime, Effect, Layer, Schema } from "effect"
 import { SqlClient } from "effect/sql"
 
@@ -23,6 +24,11 @@ const TriageRow = Schema.Struct({
 })
 const PullRow = Schema.Struct({ pull: Schema.String, checks: Schema.String })
 const ItemRow = Schema.Struct({ pull: Schema.String, item: Schema.String })
+const BranchRow = Schema.Struct({
+  branch: Schema.String,
+  done: Schema.fromJsonString(SeenBranch.fields.done),
+  failing: Schema.fromJsonString(SeenBranch.fields.failing)
+})
 
 export type Records = {
   readonly claims: ReadonlyMap<string, SessionName>
@@ -44,6 +50,8 @@ export class DeskRepo extends Context.Service<
       settled: ReadonlyArray<Settled>
     ) => Effect.Effect<void, DeskRepoError>
     readonly remember: (pull: PrKey, checks: string, items: ReadonlyArray<string>) => Effect.Effect<void, DeskRepoError>
+    readonly branches: Effect.Effect<ReadonlyMap<string, SeenBranch>, DeskRepoError>
+    readonly saveBranch: (branch: string, seen: SeenBranch) => Effect.Effect<void, DeskRepoError>
   }
 >()("review-desk/server/DeskRepo") {
   static readonly layer = Layer.effect(
@@ -113,7 +121,21 @@ export class DeskRepo extends Context.Service<
         )
       }, failed)
 
-      return DeskRepo.of({ records, claim, saveTriage, remember })
+      const branches = sql`SELECT branch, done, failing FROM branches`.pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(BranchRow))),
+        Effect.map((rows) => new Map(rows.map((row) => [row.branch, { done: row.done, failing: row.failing }]))),
+        failed,
+        Effect.withSpan("DeskRepo.branches")
+      )
+
+      const saveBranch = Effect.fn("DeskRepo.saveBranch")(function* (branch: string, seen: SeenBranch) {
+        const done = yield* Schema.encodeEffect(BranchRow.fields.done)(seen.done)
+        const failing = yield* Schema.encodeEffect(BranchRow.fields.failing)(seen.failing)
+        yield* sql`INSERT INTO branches (branch, done, failing) VALUES (${branch}, ${done}, ${failing})
+          ON CONFLICT (branch) DO UPDATE SET done = excluded.done, failing = excluded.failing`
+      }, failed)
+
+      return DeskRepo.of({ records, claim, saveTriage, remember, branches, saveBranch })
     })
   )
 }

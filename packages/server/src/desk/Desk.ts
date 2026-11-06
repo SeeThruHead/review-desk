@@ -11,6 +11,7 @@ import {
   UnknownPull
 } from "@review-desk/contract/Contract.ts"
 import { Count, IsoTime, Login, type PrKey, type SessionName, Text, Url } from "@review-desk/contract/Ids.ts"
+import { type BranchChange, type SeenBranch, branchChanges } from "@review-desk/domain/Branches.ts"
 import type { PullFacts, Side, Thread } from "@review-desk/domain/Facts.ts"
 import { threadState } from "@review-desk/domain/Lifecycle.ts"
 import { markerOf, stamp } from "@review-desk/domain/Protocol.ts"
@@ -28,11 +29,12 @@ import {
   Stream,
   SubscriptionRef
 } from "effect"
-import { Agents } from "../agents/Agents.ts"
+import { Agents, type LiveAgent } from "../agents/Agents.ts"
 import { DeskConfig } from "../config/DeskConfig.ts"
-import { Forges } from "../forge/Forge.ts"
+import { type BranchRuns, Forges } from "../forge/Forge.ts"
 import { Shell } from "../platform/Shell.ts"
 import { DeskRepo } from "../store/DeskRepo.ts"
+import { type Reported, type Watched, branchMessage, watchedBranches } from "./BranchWatch.ts"
 import { routingBrief } from "./Messages.ts"
 import { areaFor, plan, roleOf } from "./Plan.ts"
 
@@ -62,6 +64,16 @@ export const threadReplyTarget = (pull: PullFacts, replyTo: string | null): stri
 
   return threadWith(pull, replyTo) === undefined ? null : replyTo
 }
+
+const jobsFor =
+  (gitea: BranchRuns, watched: Watched) =>
+  (change: BranchChange): Effect.Effect<Reported> =>
+    change.kind === "failed"
+      ? gitea.failedJobs(watched.repo, change.run.id).pipe(
+          Effect.orElseSucceed(() => []),
+          Effect.map((jobs) => ({ ...change, jobs }))
+        )
+      : Effect.succeed({ ...change, jobs: [] })
 
 export const summaryOf = (board: Board): Summary => ({
   ready: Count.make(board.ready.length),
@@ -163,6 +175,48 @@ export class Desk extends Context.Service<
         )
       })
 
+      const watchBranch = Effect.fn("Desk.watchBranch")(function* (
+        gitea: BranchRuns,
+        watched: Watched,
+        seen: SeenBranch | undefined
+      ) {
+        yield* Effect.annotateCurrentSpan("branch", watched.key)
+        const runs = yield* gitea.runs(watched.repo, watched.branch)
+        const { changes, next } = branchChanges(runs, seen)
+        const reported = yield* Effect.forEach(changes, jobsFor(gitea, watched))
+        const message = branchMessage(watched, reported, config.owner)
+        yield* Effect.forEach(
+          reported.length === 0 ? [] : watched.panes,
+          (pane) =>
+            agents.prompt(pane, message).pipe(
+              Effect.tap(() => Effect.logInfo(`delivered CI updates on ${watched.key} to ${pane}`)),
+              Effect.catch((error) => Effect.logWarning(error.message))
+            ),
+          { discard: true }
+        )
+        yield* repo.saveBranch(watched.key, next)
+      })
+
+      const watchBranches = (facts: ReadonlyArray<PullFacts>, live: ReadonlyArray<LiveAgent>) => {
+        const gitea = forges.gitea
+        const host = forges.giteaHost
+        if (gitea === null || host === null) return Effect.void
+
+        return repo.branches.pipe(
+          Effect.flatMap((seen) =>
+            Effect.forEach(
+              watchedBranches(config, host, facts, live),
+              (watched) =>
+                watchBranch(gitea, watched, seen.get(watched.key)).pipe(
+                  Effect.catch((error) => Effect.logWarning(error.message))
+                ),
+              { concurrency: 2, discard: true }
+            )
+          ),
+          Effect.catch((error) => Effect.logWarning(error.message))
+        )
+      }
+
       const cycle = lock
         .withPermits(1)(
           Effect.gen(function* () {
@@ -170,6 +224,7 @@ export class Desk extends Context.Service<
             yield* Ref.set(factsRef, facts)
             const before = yield* repo.records
             yield* execute(plan({ settings: config, facts, records: before, agents: live }))
+            yield* watchBranches(facts, live)
             const after = yield* repo.records
             const steps = plan({ settings: config, facts, records: after, agents: live })
             const polledAt = yield* now

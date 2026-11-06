@@ -1,4 +1,5 @@
-import type { Forge as ForgeName, RepoSlug } from "@review-desk/contract/Ids.ts"
+import type { RepoSlug, Text } from "@review-desk/contract/Ids.ts"
+import type { Run } from "@review-desk/domain/Branches.ts"
 import type { PullFacts } from "@review-desk/domain/Facts.ts"
 import { Context, type Effect, Schema } from "effect"
 
@@ -23,6 +24,16 @@ export type ForgeClient = {
   readonly post: (pull: PullFacts, post: Post) => Effect.Effect<string, ForgeError>
 }
 
-export class Forges extends Context.Service<Forges, { readonly [F in ForgeName]: ForgeClient | null }>()(
-  "review-desk/server/Forges"
-) {}
+export type BranchRuns = {
+  readonly runs: (repo: RepoSlug, branch: string) => Effect.Effect<ReadonlyArray<Run>, ForgeError>
+  readonly failedJobs: (repo: RepoSlug, run: number) => Effect.Effect<ReadonlyArray<Text>, ForgeError>
+}
+
+export class Forges extends Context.Service<
+  Forges,
+  {
+    readonly github: ForgeClient | null
+    readonly gitea: (ForgeClient & BranchRuns) | null
+    readonly giteaHost: string | null
+  }
+>()("review-desk/server/Forges") {}

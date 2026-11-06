@@ -1,8 +1,9 @@
 import { IsoTime, Login, PrNumber, type RepoSlug, Text, Url, prKey } from "@review-desk/contract/Ids.ts"
+import type { Run } from "@review-desk/domain/Branches.ts"
 import { Branch, type Comment, ForgeId, type PullFacts, type Thread } from "@review-desk/domain/Facts.ts"
 import { Duration, Effect, Schema } from "effect"
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
-import { type ForgeClient, ForgeError, type Post } from "./Forge.ts"
+import { type BranchRuns, type ForgeClient, ForgeError, type Post } from "./Forge.ts"
 
 const User = Schema.NullOr(Schema.Struct({ login: Schema.String }))
 
@@ -56,6 +57,37 @@ const IssueCommentJson = Schema.Struct({
 const FileJson = Schema.Struct({ filename: Schema.String })
 
 const StatusJson = Schema.Struct({ state: Schema.String, total_count: Schema.Finite })
+
+const RunJson = Schema.Struct({
+  id: Schema.Int,
+  path: Schema.String,
+  display_title: Schema.String,
+  html_url: Schema.String,
+  status: Schema.String,
+  conclusion: Schema.NullOr(Schema.String)
+})
+
+const RunsJson = Schema.Struct({ workflow_runs: Schema.NullOr(Schema.Array(RunJson)) })
+
+const JobsJson = Schema.Struct({
+  jobs: Schema.NullOr(Schema.Array(Schema.Struct({ name: Schema.String, conclusion: Schema.NullOr(Schema.String) })))
+})
+
+const outcomeOf = (conclusion: string | null): Run["outcome"] => {
+  if (conclusion === "success") return "passed"
+  if (conclusion === "failure") return "failed"
+
+  return "other"
+}
+
+export const runOf = (run: typeof RunJson.Type): Run => ({
+  id: run.id,
+  workflow: Text.make(run.path.replace(/@.*$/, "")),
+  title: Text.make(run.display_title),
+  url: Url.make(run.html_url),
+  done: run.status === "completed",
+  outcome: outcomeOf(run.conclusion)
+})
 
 const loginOf = (user: typeof User.Type): Login => Login.make(user?.login ?? "ghost")
 
@@ -219,5 +251,18 @@ export const giteaClient = Effect.fnUntraced(function* (url: string, token: stri
     return created.html_url
   })
 
-  return { pulls, post } satisfies ForgeClient
+  const runs = Effect.fn("Gitea.runs")(function* (repo: RepoSlug, branch: string) {
+    yield* Effect.annotateCurrentSpan("repo", repo)
+    const found = yield* get(`/repos/${repo}/actions/runs?branch=${encodeURIComponent(branch)}&limit=20`, RunsJson)
+
+    return (found.workflow_runs ?? []).map(runOf)
+  })
+
+  const failedJobs = Effect.fn("Gitea.failedJobs")(function* (repo: RepoSlug, run: number) {
+    const found = yield* get(`/repos/${repo}/actions/runs/${run}/jobs`, JobsJson)
+
+    return (found.jobs ?? []).filter((job) => job.conclusion === "failure").map((job) => Text.make(job.name))
+  })
+
+  return { pulls, post, runs, failedJobs } satisfies ForgeClient & BranchRuns
 })

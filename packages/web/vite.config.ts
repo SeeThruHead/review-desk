@@ -9,7 +9,7 @@ export default defineConfig({
     cssCodeSplit: false,
     rollupOptions: {
       input: "index.html",
-      output: { entryFileNames: "app.js", assetFileNames: "app.[ext]" }
+      output: { entryFileNames: "app.bundle", assetFileNames: "app.[ext]" }
     }
   }
 })

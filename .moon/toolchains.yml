@@ -1,5 +1,1 @@
 $schema: https://moonrepo.dev/schemas/toolchains.json
-javascript:
-  packageManager: bun
-  installDependencies: false
-bun: {}

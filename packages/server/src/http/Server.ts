@@ -17,7 +17,7 @@ const served = (suffix: string, devPath: string, contentType: string) =>
 
 const Routes = Layer.mergeAll(
   HttpRouter.add("GET", "/", HttpServerResponse.html(page)),
-  HttpRouter.add("GET", "/app.js", served("app.js", "app.js", "text/javascript")),
+  HttpRouter.add("GET", "/app.js", served("app.bundle", "app.bundle", "text/javascript")),
   HttpRouter.add("GET", "/app.css", served("stylex.css", "assets/stylex.css", "text/css")),
   RpcServer.layerHttp({ group: DeskRpcs, path: "/rpc", protocol: "http" }).pipe(Layer.provide(Handlers))
 )

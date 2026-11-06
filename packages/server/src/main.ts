@@ -118,6 +118,7 @@ const sketchybar = Command.make(
           `TALKING=${summary.talking}`
         ])
         .pipe(Effect.ignore)
+    yield* shell.run("sketchybar", ["--add", "event", "review_desk_update"]).pipe(Effect.ignore)
     yield* withDesk((client) => client.WatchSummary().pipe(Stream.runForEach(trigger)))
   }, Effect.provide(Shell.layer))
 ).pipe(Command.withDescription("Keep SketchyBar's review_desk_update event fed with the counts"))

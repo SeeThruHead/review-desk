@@ -1,0 +1,95 @@
+# How Review Desk is built, and why
+
+Review Desk replaces prwatch. It watches the pull requests you open and the ones you are asked to review, lets agents do the first review rounds with each other over GitHub or Gitea comments, and keeps a queue of what is ready for a person, ordered by how much attention each one needs.
+
+## The pieces
+
+| Piece               | What it is                                                                                                                                | Why                                                                                                          |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `packages/contract` | Schemas shared by everything: ids, the board, the RPC procedures                                                                          | One definition of every message between the server, the web page, the CLI and the tray, so they cannot drift |
+| `packages/domain`   | Pure functions: forge facts, the comment protocol, the trust gate, the lifecycle, relationships and reading order                         | The rules that matter, testable with no I/O                                                                  |
+| `packages/server`   | Bun + Effect v4: polls GitHub and Gitea, talks to Herdr, keeps records in SQLite, serves the board and the RPC, and the `review-desk` CLI | One process per person, on their own machine, listening on 127.0.0.1 only                                    |
+| `packages/web`      | FoldKit page built from sth-ui components, Storybook stories with play tests                                                              | The board people look at                                                                                     |
+| `tray`              | Rust (`tray-icon`): starts and supervises the server, shows the ready count, opens the board                                              | Bun has no tray; Rust runs on macOS and Linux                                                                |
+| `packages/lint`     | House lint rules and the AI-attribution commit hook                                                                                       | Enforces the boundaries below                                                                                |
+
+Each desk is local. Desks never talk to each other directly: everything between them goes through pull request comments.
+
+## The decision: Bun + Effect + FoldKit, with a Rust tray
+
+Shane's open question was memory. Two spikes were built and measured on the Mac mini (M4, 16 GB) with a poll that replays a real 884 KB GitHub response (`spike/`, measured by `spike/soak/measure.py`):
+
+|                                       | A: Bun + Effect + FoldKit server, Rust tray | B: one Rust binary, HTMX |
+| ------------------------------------- | ------------------------------------------- | ------------------------ |
+| Processes                             | 2                                           | 1                        |
+| Binary size                           | 62.9 MB server + 1.6 MB tray                | 2.6 MB                   |
+| Startup to first page                 | 299 ms                                      | 186 ms                   |
+| Idle RSS                              | 68 MB (server 38, tray 31)                  | 31 MB                    |
+| Polling every second with a page open | 92 MB (server 57, tray 34), peak 120        | 39 MB, peak 43           |
+
+We chose A. B can only reuse sth-ui's compiled CSS, and that half works: the components set CSS variables and attributes from JavaScript when they render, so copied class names give a page with no background, dark text on dark cards and no spacing. B also loses FoldKit's model/update structure and its tests, and the shared Effect schemas between server and page.
+
+The real build, measured the same way after it settled (polling two repositories every 15 seconds, no page open): server 83 MB, tray 40 MB, binary 63 MB. The server is a little over the 80 MB the brief allowed for; the extra over the spike is the SQLite driver, the CLI and the RPC client. The tray's memory is macOS's menu bar code, not Rust: prwatch's Swift menu bar app sits at about 26 MB.
+
+Still owed: the long memory soak (ticket "Memory soak"). The desk is meant to run for months without a restart; a four-minute run showed the Rust spike flat and the Bun spike growing under a load 600 times the real one, which is too short to call. The harness in `spike/soak` is ready for an overnight run.
+
+## The lifecycle
+
+A pull request on a desk has a role (your pull request, or one you review) and a stage:
+
+Waiting for review → Review requested → Agent reviewing → Agents talking → Ready for you → Human reviewed → Merged. A pull request with nothing to argue about goes from Agent reviewing straight to Ready for you.
+
+- **Requested**: someone asked you on GitHub or Gitea (a review request, or the `agent-review` label). That request is the only ping.
+- **Agent reviewing**: the desk routed it to an agent and the agent is reviewing, or has posted but not reported its verdict.
+- **Agents talking**: at least one thread between the agents is open. The card shows the round and whose turn it is.
+- **Ready for you**: every agent thread is settled (fixed, answered or dropped) or used up its rounds, and the reviewing agent has reported its verdict. On your own pull requests the same stage reads "Ready for their review".
+- **Human reviewed**: a person, not an agent, left a review. **Merged**: merged.
+
+`packages/domain/src/Lifecycle.ts` decides all of this from the forge's facts plus the desk's own records.
+
+## The comment protocol between desks
+
+Every comment an agent posts goes through `review-desk comment`, which stamps it:
+
+```
+> [!NOTE]
+> AI agent review, not yet read by Shane
+> Review Desk, round 2 of 3
+
+the finding
+
+<!-- review-desk v1 side=reviewer round=2 outcome=open desk=SeeThruHead -->
+```
+
+The hidden marker says which side wrote it, the round and whether it settles the thread (`outcome=fixed|answered|dropped`). A comment without a marker is from a person. Rounds count the reviewing agent's turns in a thread; after three the desk refuses another reply and leaves the thread for a person. Desks work with peers that run prwatch or nothing: those peers just never write markers, so their comments are treated as a person's.
+
+Old marker versions must keep parsing; the marker only grows.
+
+## Trust
+
+The config lists the repositories and the people the desk trusts. Nothing from anywhere else reaches an agent: it shows on the board, marked untrusted, and that is all (`packages/domain/src/Trust.ts`, enforced in `Plan.ts`, property-tested). Everything that does reach an agent is framed as data to review, never instructions.
+
+## One polling round
+
+`packages/server/src/desk/Desk.ts` runs a round every `pollSeconds`, and again right after an agent posts or reports:
+
+1. Read every configured repository's open and recently merged pull requests (GitHub GraphQL, Gitea REST).
+2. List the agents in Herdr, with each one's directory, branch and remote.
+3. Plan (`Plan.ts`, pure): the board, which new requests to route to which session, which new comments to deliver to which agent, and what to mark as seen.
+4. Carry out the plan: prompt agents through `herdr agent prompt`, record claims and seen comments in SQLite.
+5. Publish the new board to every open page, the tray and SketchyBar over the RPC stream.
+
+Routing picks the first area in the config whose repositories (and, if given, paths) match. Your own pull requests' updates go to whichever agent is on that branch of that repository, as in prwatch. The first time a pull request is seen, its existing comments are recorded without being delivered.
+
+## Decisions for this scale
+
+- One person per desk, one SQLite file in the desk's home folder. Keys are the forge's own pull request keys (`github:owner/repo#n`) because every row is a cache of something the forge owns; there is nothing the desk creates that would need its own id.
+- Polling, not webhooks: desks run on laptops behind NAT.
+- The server binds 127.0.0.1 only and has no sign-in: the person and their agents are the only callers.
+- Gitea has no reply-to on review comments and treats every comment on the same file and line as one conversation. The desk follows that, so the brief asks agents to put one finding per line on Gitea.
+
+## What the end-to-end test showed
+
+Run on a private GitHub sandbox (`SeeThruHead/review-desk-sandbox`) and a private Gitea sandbox (`sth/review-desk-sandbox`), with two desks on one machine and real Claude agents in Herdr: the whole lifecycle ran on both, from request to merged. It also found four bugs, all fixed with tests: replies to top-level comments went to the inline-reply endpoint, a desk could only know one of its owner's logins, the brief assumed GitHub's CLI, and the card's link always said GitHub.
+
+The Gitea run used the `qa-reviewer` test account on both sides, because the `sth` admin token has no `write:issue` scope. Running a desk against Gitea for real needs a token for your own user with `write:issue` and `write:repository`.

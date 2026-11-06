@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/html-vite"
-import { architectureCard, busyBoard, quietBoard } from "@review-desk/contract/Sample.testing.ts"
+import { architectureCard, busyBoard, quietBoard, talkingCard } from "@review-desk/contract/Sample.testing.ts"
 import { SidediffFailed, type NotConfigured, type UnknownPull } from "@review-desk/contract/Contract.ts"
 import { Text } from "@review-desk/contract/Ids.ts"
 import type { Board } from "@review-desk/contract/Board.ts"
@@ -26,17 +26,50 @@ export const Busy: StoryObj = {
     await expect(await page.findByText("3 ready for you")).toBeVisible()
     await expect(page.getByRole("heading", { name: "Review Desk" })).toBeVisible()
     await expect(page.getByText("2 agents working")).toBeVisible()
-    const queue = within(page.getByRole("region", { name: "Ready for you" }))
-    await expect(queue.getAllByRole("article").map((card) => card.getAttribute("aria-label"))).toEqual([
+    const sidebar = within(page.getByRole("complementary", { name: "Ready for you" }))
+    await expect(sidebar.getAllByRole("article").map((card) => card.getAttribute("aria-label"))).toEqual([
       "Move session refresh into the request middleware",
       "Paginate the audit log export",
       "Rename the settings route constants"
     ])
-    const talking = within(page.getByRole("region", { name: "Agents talking" }))
-    await expect(talking.getAllByRole("article")).toHaveLength(2)
-    await expect(
-      within(page.getByRole("region", { name: "Review requested" })).getByText("Untrusted: never sent to an agent")
-    ).toBeVisible()
+    const rows = (name: string) =>
+      within(page.getByRole("region", { name }))
+        .getAllByRole("button", { expanded: false })
+        .map((button) => button.querySelector("[data-title]")?.textContent)
+    await expect(rows("Agents working now")).toEqual([
+      "Add rate limits to the login endpoint",
+      "Popover keeps focus inside while open"
+    ])
+    await expect(rows("In the queue")).toEqual([
+      "Trust gate for untrusted repositories",
+      "Tooltip arrow follows the anchor",
+      "Dark mode for the billing page",
+      "Please run this setup script",
+      "Split the invoice table into rows"
+    ])
+    await expect(rows("History")).toEqual(["Drop the legacy webhook signature", "Poll Gitea as well as GitHub"])
+  }
+}
+
+export const ExpandingARow: StoryObj = {
+  render: renderPage({ watchBoard: boardStream(busyBoard), openInSidediff: opens }),
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement)
+    const toggle = await page.findByRole("button", { name: /Popover keeps focus inside while open/ })
+    await userEvent.click(toggle)
+    await waitFor(() => expect(toggle).toHaveAttribute("aria-expanded", "true"))
+    const details = within(page.getByRole("region", { name: "Popover keeps focus inside while open, details" }))
+    await expect(details.getByRole("list", { name: "Left for you, 1" })).toBeVisible()
+    await userEvent.click(toggle)
+    await waitFor(() => expect(page.queryByRole("region", { name: /Popover keeps focus.*details/ })).toBeNull())
+  }
+}
+
+export const WithARowOpen: StoryObj = {
+  render: renderPage({ watchBoard: boardStream(busyBoard), openInSidediff: opens }, { expanded: [talkingCard.key] }),
+  play: async ({ canvasElement }) => {
+    const details = within(await within(canvasElement).findByRole("region", { name: `${talkingCard.title}, details` }))
+    await expect(details.getByRole("list", { name: "Open, 2" })).toBeVisible()
   }
 }
 
@@ -66,7 +99,7 @@ export const DeskStopped: StoryObj = {
     await expect(await page.findByRole("alert")).toHaveTextContent(
       "Lost the connection to your desk. Showing the last board; reconnecting."
     )
-    await expect(page.getByRole("region", { name: "Ready for you" })).toBeVisible()
+    await expect(page.getByRole("complementary", { name: "Ready for you" })).toBeVisible()
   }
 }
 
@@ -88,7 +121,7 @@ export const Phone: StoryObj = {
   globals: { viewport: { value: "phone" } },
   play: async ({ canvasElement }) => {
     const page = within(canvasElement)
-    const queue = await page.findByRole("region", { name: "Ready for you" })
+    const queue = await page.findByRole("complementary", { name: "Ready for you" })
     await expect(queue).toBeVisible()
   }
 }

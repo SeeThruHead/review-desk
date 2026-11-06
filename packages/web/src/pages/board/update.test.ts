@@ -1,10 +1,10 @@
 import { describe, expect, it } from "@effect/vitest"
-import { busyBoard, lookCard, quietBoard, reviewingCard } from "@review-desk/contract/Sample.testing.ts"
+import { busyBoard, lookCard, quietBoard, reviewingCard, talkingCard } from "@review-desk/contract/Sample.testing.ts"
 import { Text } from "@review-desk/contract/Ids.ts"
 import { Command, given, message, model, story } from "foldkit/story"
 import { OpenInSidediff } from "./commands.ts"
 import { Message } from "./message.ts"
-import { connecting, laneCards, polledText, readyCount, readyGroups, workingCount } from "./model.ts"
+import { connecting, polledText, readyCount, readyGroups, sectionsOf, workingCount } from "./model.ts"
 import { update } from "./update.ts"
 
 const live = { ...connecting, connection: "live" as const, board: busyBoard }
@@ -54,6 +54,22 @@ describe("the board page", () => {
   })
 })
 
+describe("opening a row", () => {
+  it("opens a pull request's details on click and closes them on the next", () => {
+    story(
+      update,
+      given(live),
+      message(Message.ToggledPull({ key: talkingCard.key })),
+      model((m) => expect(m.expanded).toEqual([talkingCard.key])),
+      message(Message.ToggledPull({ key: reviewingCard.key })),
+      model((m) => expect(m.expanded).toEqual([talkingCard.key, reviewingCard.key])),
+      message(Message.ToggledPull({ key: talkingCard.key })),
+      model((m) => expect(m.expanded).toEqual([reviewingCard.key])),
+      Command.expectNone()
+    )
+  })
+})
+
 describe("what goes where on the board", () => {
   it("groups the ready queue by verdict in the desk's order and puts every other card in its lane", () => {
     const groups = readyGroups(busyBoard)
@@ -63,15 +79,11 @@ describe("what goes where on the board", () => {
       ["skim", [88]]
     ])
 
-    const lanes = laneCards(busyBoard)
-    expect(lanes.map((lane) => [lane.lane, lane.cards.map((card) => card.number)])).toEqual([
-      ["waiting", [43]],
-      ["requested", [90, 3]],
-      ["reviewing", [218]],
-      ["talking", [41, 7]],
-      ["with-them", [86]],
-      ["reviewed", [201]],
-      ["merged", [5]]
+    const sections = sectionsOf(busyBoard)
+    expect(sections.map((section) => [section.section, section.cards.map((card) => card.number)])).toEqual([
+      ["working", [218, 41]],
+      ["queue", [7, 43, 90, 3, 86]],
+      ["history", [201, 5]]
     ])
   })
 
@@ -81,7 +93,7 @@ describe("what goes where on the board", () => {
     expect(workingCount(quietBoard)).toBe(0)
     const unordered = { ...busyBoard, ready: [] }
     expect(readyGroups(unordered).flatMap((group) => group.cards.map((card) => card.number))).toEqual([212, 215, 88])
-    expect(laneCards(quietBoard).every((lane) => lane.cards.length === 0)).toBe(true)
+    expect(sectionsOf(quietBoard).every((section) => section.cards.length === 0)).toBe(true)
     expect(readyGroups({ ...quietBoard, cards: [{ ...reviewingCard, stage: "ready", triage: null }] })).toEqual([
       { verdict: "look", cards: [{ ...reviewingCard, stage: "ready", triage: null }] }
     ])

@@ -8,6 +8,7 @@ export const Message = defineMessageUnion({
   ClickedOpenInSidediff: { key: PrKey },
   OpenedInSidediff: {},
   FailedToOpenInSidediff: { reason: Text },
-  DismissedNotice: {}
+  DismissedNotice: {},
+  ToggledPull: { key: PrKey }
 })
 export type Message = typeof Message.Type

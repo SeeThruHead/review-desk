@@ -1,4 +1,5 @@
 import type {
+  Activity,
   Agent,
   Card,
   Outcome,
@@ -7,9 +8,10 @@ import type {
   Round,
   Settled,
   Stage,
+  ThreadView,
   Triage
 } from "@review-desk/contract/Board.ts"
-import { Count, Text } from "@review-desk/contract/Ids.ts"
+import { Count, IsoTime, Text } from "@review-desk/contract/Ids.ts"
 import { Array, Option } from "effect"
 import type { PullFacts, Review, Side, Thread } from "./Facts.ts"
 import { type Marker, excerpt, isFromAgent, markerOf } from "./Protocol.ts"
@@ -116,6 +118,43 @@ const settledOf = (thread: Thread, state: ThreadState): ReadonlyArray<Settled> =
     ? [{ thread: Text.make(thread.path), outcome: state.outcome, note: Text.make(state.note) }]
     : []
 
+const latestText = (thread: Thread): Text =>
+  Text.make(excerpt(thread.comments.reduce((_, comment) => comment.body, "")))
+
+const viewOf = (thread: Thread, state: ThreadState, role: Role): ReadonlyArray<ThreadView> => {
+  const base = {
+    thread: Text.make(thread.path),
+    round: Count.make(Math.max(0, ...markersIn(thread).map((marker) => marker.round))),
+    latest: latestText(thread)
+  }
+  if (state._tag === "Human") return []
+  if (state._tag === "Settled") return [{ ...base, status: "settled", outcome: state.outcome, turn: null }]
+  if (state._tag === "AtLimit") return [{ ...base, status: "for-you", outcome: null, turn: null }]
+
+  return [{ ...base, status: "open", outcome: null, turn: state.waitingOn === sideOf(role) ? "mine" : "theirs" }]
+}
+
+const agentBodies = (facts: PullFacts): ReadonlyArray<{ readonly body: string; readonly at: string }> => [
+  ...facts.reviews.map((review) => ({ body: review.body, at: review.at })),
+  ...facts.comments.map((comment) => ({ body: comment.body, at: comment.at })),
+  ...facts.threads.flatMap((thread) => thread.comments.map((comment) => ({ body: comment.body, at: comment.at })))
+]
+
+export const activityOf = (facts: PullFacts): Activity | null => {
+  const latest = Array.last(
+    agentBodies(facts)
+      .flatMap((entry) =>
+        Option.toArray(Option.map(markerOf(entry.body), (marker) => ({ ...entry, side: marker.side })))
+      )
+      .toSorted((a, b) => a.at.localeCompare(b.at))
+  )
+
+  return Option.match(latest, {
+    onNone: () => null,
+    onSome: (entry) => ({ side: entry.side, text: Text.make(excerpt(entry.body)), at: IsoTime.make(entry.at) })
+  })
+}
+
 export const cardOf = (facts: PullFacts, desk: Desk, context: Context): Card => {
   const threads = facts.threads.map((thread) => ({ thread, state: threadState(thread, desk.limit) }))
   const states = threads.map((entry) => entry.state)
@@ -139,6 +178,8 @@ export const cardOf = (facts: PullFacts, desk: Desk, context: Context): Card => 
     openThreads: Count.make(states.filter((state) => state._tag === "Open" || state._tag === "AtLimit").length),
     relations: context.relations,
     checks: facts.checks,
-    updatedAt: facts.updatedAt
+    updatedAt: facts.updatedAt,
+    threads: threads.flatMap((entry) => viewOf(entry.thread, entry.state, context.role)),
+    activity: activityOf(facts)
   }
 }

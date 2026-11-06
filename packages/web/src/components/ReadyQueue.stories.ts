@@ -30,7 +30,7 @@ export const Grouped: StoryObj = {
     })
   ),
   play: async ({ canvasElement }) => {
-    const queue = within(await within(canvasElement).findByRole("region", { name: "Ready for you" }))
+    const queue = within(await within(canvasElement).findByRole("complementary", { name: "Ready for you" }))
     await expect(queue.getByRole("heading", { name: "Ready for you, 3" })).toBeVisible()
     const groups = queue.getAllByRole("group", { name: /eye|look|skim/ })
     await expect(groups.map((group) => group.getAttribute("aria-label"))).toEqual([
@@ -47,7 +47,7 @@ export const Grouped: StoryObj = {
 export const NothingWaiting: StoryObj = {
   render: story((h) => ReadyQueue(h, { count: 0, children: [] })),
   play: async ({ canvasElement }) => {
-    const queue = within(await within(canvasElement).findByRole("region", { name: "Ready for you" }))
+    const queue = within(await within(canvasElement).findByRole("complementary", { name: "Ready for you" }))
     await expect(queue.getByText("Nothing needs you right now. The agents are on it.")).toBeVisible()
   }
 }

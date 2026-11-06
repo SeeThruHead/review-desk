@@ -64,7 +64,46 @@ export const architectureCard: Card = {
     }
   ],
   relations: [{ kind: "stacked-on", with: PrKey.make("github:acme/api#209"), label: Text.make("acme/api#209") }],
-  updatedAt: at("2026-11-05T15:20:00Z")
+  updatedAt: at("2026-11-05T15:20:00Z"),
+  threads: [
+    {
+      thread: Text.make("src/auth/refresh.ts"),
+      status: "settled",
+      outcome: "fixed",
+      round: Count.make(2),
+      turn: null,
+      latest: Text.make("Retry no longer swallows the 401")
+    },
+    {
+      thread: Text.make("src/auth/middleware.ts"),
+      status: "settled",
+      outcome: "fixed",
+      round: Count.make(1),
+      turn: null,
+      latest: Text.make("Missing await on the refresh")
+    },
+    {
+      thread: Text.make("test/refresh.test.ts"),
+      status: "settled",
+      outcome: "answered",
+      round: Count.make(1),
+      turn: null,
+      latest: Text.make("Clock is faked through the test layer")
+    },
+    {
+      thread: Text.make("src/auth/cookie.ts"),
+      status: "settled",
+      outcome: "dropped",
+      round: Count.make(1),
+      turn: null,
+      latest: Text.make("Author showed the flag is already set")
+    }
+  ],
+  activity: {
+    side: "reviewer",
+    text: Text.make("All four threads settled; refresh lifetime is the open design question"),
+    at: at("2026-11-05T15:20:00Z")
+  }
 }
 
 export const lookCard: Card = {
@@ -101,7 +140,9 @@ export const reviewingCard: Card = {
   stage: "reviewing",
   agent: { session: sessionAuth, working: true },
   checks: "pending",
-  updatedAt: at("2026-11-05T15:41:00Z")
+  updatedAt: at("2026-11-05T15:41:00Z"),
+  threads: [],
+  activity: null
 }
 
 export const talkingCard: Card = {
@@ -113,7 +154,46 @@ export const talkingCard: Card = {
   round: { number: Count.make(2), limit: Count.make(3), turn: "mine" },
   agent: { session: sessionUi, working: true },
   openThreads: Count.make(3),
-  updatedAt: at("2026-11-05T15:30:00Z")
+  updatedAt: at("2026-11-05T15:30:00Z"),
+  threads: [
+    {
+      thread: Text.make("src/Popover/focus.ts"),
+      status: "open",
+      outcome: null,
+      round: Count.make(2),
+      turn: "mine",
+      latest: Text.make("Focus still escapes on Shift+Tab from the first item")
+    },
+    {
+      thread: Text.make("src/Popover/Popover.ts"),
+      status: "open",
+      outcome: null,
+      round: Count.make(1),
+      turn: "theirs",
+      latest: Text.make("Moved the trap into a Mount, as suggested")
+    },
+    {
+      thread: Text.make("src/Popover/Popover.stories.ts"),
+      status: "for-you",
+      outcome: null,
+      round: Count.make(3),
+      turn: null,
+      latest: Text.make("We disagree on whether Escape should return focus")
+    },
+    {
+      thread: Text.make("src/Floating/arrow.ts"),
+      status: "settled",
+      outcome: "fixed",
+      round: Count.make(1),
+      turn: null,
+      latest: Text.make("Arrow now flips with the side")
+    }
+  ],
+  activity: {
+    side: "reviewer",
+    text: Text.make("Focus still escapes on Shift+Tab from the first item"),
+    at: at("2026-11-05T15:30:00Z")
+  }
 }
 
 export const theirTurnCard: Card = {

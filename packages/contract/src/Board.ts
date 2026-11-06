@@ -37,6 +37,24 @@ export type Settled = typeof Settled.Type
 export const Relation = Schema.Struct({ kind: RelationKind, with: PrKey, label: Text })
 export type Relation = typeof Relation.Type
 
+export const ThreadStatus = Schema.Literals(["open", "settled", "for-you"])
+export type ThreadStatus = typeof ThreadStatus.Type
+
+export const ThreadView = Schema.Struct({
+  thread: Text,
+  status: ThreadStatus,
+  outcome: Schema.NullOr(Outcome),
+  round: Count,
+  turn: Schema.NullOr(Turn),
+  latest: Text
+})
+export type ThreadView = typeof ThreadView.Type
+
+export const AgentSide = Schema.Literals(["reviewer", "author"])
+
+export const Activity = Schema.Struct({ side: AgentSide, text: Text, at: IsoTime })
+export type Activity = typeof Activity.Type
+
 export const Card = Schema.Struct({
   key: PrKey,
   forge: Forge,
@@ -55,7 +73,9 @@ export const Card = Schema.Struct({
   openThreads: Count,
   relations: Schema.Array(Relation),
   checks: Checks,
-  updatedAt: IsoTime
+  updatedAt: IsoTime,
+  threads: Schema.optionalKey(Schema.Array(ThreadView)),
+  activity: Schema.optionalKey(Schema.NullOr(Activity))
 })
 export type Card = typeof Card.Type
 

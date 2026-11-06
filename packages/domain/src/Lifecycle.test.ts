@@ -161,4 +161,31 @@ describe("where a pull request sits on the board", () => {
     })
     expect(card).toMatchObject({ number: 7, trusted: false, checks: "failed", relations: [{ kind: "depends-on" }] })
   })
+
+  it("lists each agent thread with its status, round and whose turn, and the latest thing an agent said", () => {
+    const comments = [
+      fromReviewer(1, "x"),
+      fromAuthor(1, "y"),
+      fromReviewer(2, "x"),
+      fromAuthor(2, "y"),
+      fromReviewer(3, "x"),
+      fromAuthor(3, "still no")
+    ]
+    const facts = pull(1, {
+      threads: [
+        thread("a.ts", [fromReviewer(1, "Missing await"), fromAuthor(1, "Added", "fixed")]),
+        thread("b.ts", [fromReviewer(1, "Rename"), fromAuthor(1, "Why?"), fromReviewer(2, "Clarity")]),
+        thread("c.ts", comments),
+        thread("d.ts", [fromPerson(alex, "Nit")])
+      ]
+    })
+    const card = cardOf(facts, desk, authoring)
+    expect(card.threads).toEqual([
+      { thread: "a.ts", status: "settled", outcome: "fixed", round: 1, turn: null, latest: "Added" },
+      { thread: "b.ts", status: "open", outcome: null, round: 2, turn: "mine", latest: "Clarity" },
+      { thread: "c.ts", status: "for-you", outcome: null, round: 3, turn: null, latest: "still no" }
+    ])
+    expect(card.activity).toEqual({ side: "author", text: "still no", at: comments[5]?.at })
+    expect(cardOf(pull(2), desk, authoring).activity).toBeNull()
+  })
 })

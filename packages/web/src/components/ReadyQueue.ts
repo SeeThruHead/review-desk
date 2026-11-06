@@ -9,10 +9,10 @@ export const ReadyQueue = <M>(
   props: { readonly count: number; readonly children: ReadonlyArray<Child> }
 ): Html =>
   ui.Paper(h, {
-    component: "section",
+    component: "aside",
     withBorder: true,
     radius: "lg",
-    p: "lg",
+    p: "md",
     attributes: { root: { "aria-label": "Ready for you" } },
     children: [
       ui.Stack(h, {
@@ -33,13 +33,7 @@ export const ReadyQueue = <M>(
           }),
           props.count === 0
             ? ui.Text(h, { c: "dimmed", children: ["Nothing needs you right now. The agents are on it."] })
-            : ui.SimpleGrid(h, {
-                type: "container",
-                minColWidth: "340px",
-                autoFlow: "auto-fill",
-                spacing: "lg",
-                children: props.children
-              })
+            : ui.Stack(h, { gap: "lg", children: props.children })
         ]
       })
     ]

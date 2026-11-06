@@ -1,7 +1,7 @@
 import * as stylex from "@stylexjs/stylex"
 import type { Card, Stage } from "@review-desk/contract/Board.ts"
 import type { Html, HtmlBuilder } from "foldkit/html"
-import { stylexClass } from "@sth-ui/core/styles/stylexClass.ts"
+import { stylexClass } from "@seethruhead/sth-ui/core/styles/stylexClass.ts"
 import { ui } from "../theme/ui.ts"
 import { AgentStatus } from "./AgentStatus.ts"
 import { ChecksBadge } from "./Checks.ts"

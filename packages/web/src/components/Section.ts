@@ -1,6 +1,6 @@
 import * as stylex from "@stylexjs/stylex"
 import type { Html, HtmlBuilder } from "foldkit/html"
-import { stylexClass } from "@sth-ui/core/styles/stylexClass.ts"
+import { stylexClass } from "@seethruhead/sth-ui/core/styles/stylexClass.ts"
 import { ui } from "../theme/ui.ts"
 
 const styles = stylex.create({

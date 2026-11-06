@@ -1,4 +1,4 @@
-import { createUi } from "@sth-ui/core/Ui.ts"
+import { createUi } from "@seethruhead/sth-ui/core/Ui.ts"
 
 export const ui = createUi({})
 

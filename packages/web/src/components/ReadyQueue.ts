@@ -1,6 +1,6 @@
 import type { Verdict } from "@review-desk/contract/Board.ts"
 import type { Html, HtmlBuilder } from "foldkit/html"
-import type { Child } from "@sth-ui/core/content.ts"
+import type { Child } from "@seethruhead/sth-ui/core/content.ts"
 import { ui } from "../theme/ui.ts"
 import { verdictLabel } from "./Verdict.ts"
 

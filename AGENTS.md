@@ -13,7 +13,7 @@ Each command is a package script; moon wraps them with inputs for caching. Run t
 - In `tray`: `cargo build --release`, `cargo test`.
 - Tickets: `tk ready`, ids `rd-xxxx`.
 
-sth-ui is used from source: the repo expects `~/code/sth-ui` (or `../sth-ui` beside this repo) and resolves `@sth-ui/core/*` and `@sth-ui/icons/*` there, in `packages/web/sthUi.ts` and its tsconfig.
+sth-ui is the one package `@seethruhead/sth-ui` from the Gitea npm registry (`bunfig.toml` points the `@seethruhead` scope there; reading needs no token on the LAN). `packages/web` pins a numbered release; moving to a newer sth-ui is a deliberate version bump. `packages/web/sthUi.ts` holds the StyleX setup that compiles sth-ui's styles with the app's.
 
 ## How it starts
 

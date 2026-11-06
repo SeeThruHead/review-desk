@@ -17,6 +17,7 @@ export const pull = (number: number, overrides: Partial<PullFacts> = {}): PullFa
   url: Url.make(`https://github.com/acme/api/pull/${number}`),
   author: alex,
   head: Branch.make(`feature-${number}`),
+  headSha: Text.make("abc1234"),
   base: Branch.make("main"),
   draft: false,
   state: "open",

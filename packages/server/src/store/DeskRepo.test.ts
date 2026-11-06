@@ -1,0 +1,46 @@
+import { describe, expect, layer } from "@effect/vitest"
+import { PrKey, SessionName, Text } from "@review-desk/contract/Ids.ts"
+import { Effect, Layer } from "effect"
+import { SqlClient } from "effect/sql"
+import { DatabaseInMemory } from "./Database.ts"
+import { DeskRepo } from "./DeskRepo.ts"
+
+const pull = PrKey.make("github:acme/api#1")
+
+describe("the desk's own records", () => {
+  layer(DeskRepo.layer.pipe(Layer.provideMerge(DatabaseInMemory)))((it) => {
+    it.effect("keeps claims, triage, checks and seen items, and replaces a claim or a verdict when it changes", () =>
+      Effect.gen(function* () {
+        const repo = yield* DeskRepo
+        yield* repo.claim(pull, SessionName.make("auth"))
+        yield* repo.claim(pull, SessionName.make("ui-kit"))
+        yield* repo.saveTriage(pull, { verdict: "look", reason: Text.make("first") }, [])
+        yield* repo.saveTriage(pull, { verdict: "skim", reason: Text.make("rename only") }, [
+          { thread: Text.make("a.ts"), outcome: "fixed", note: Text.make("done") }
+        ])
+        yield* repo.remember(pull, "passed", ["c:1", "t:2"])
+        yield* repo.remember(pull, "failed", ["t:2", "t:3"])
+        const records = yield* repo.records
+
+        expect(records.claims.get(pull)).toBe("ui-kit")
+        expect(records.triage.get(pull)).toEqual({
+          triage: { verdict: "skim", reason: "rename only" },
+          settled: [{ thread: "a.ts", outcome: "fixed", note: "done" }]
+        })
+        expect(records.known.get(pull)).toBe("failed")
+        expect([...records.seen].toSorted()).toEqual([`${pull} c:1`, `${pull} t:2`, `${pull} t:3`])
+      })
+    )
+
+    it.effect("reports a broken database as the repository's own error", () =>
+      Effect.gen(function* () {
+        const repo = yield* DeskRepo
+        const sql = yield* SqlClient.SqlClient
+        yield* sql.unsafe("DROP TABLE claims")
+        const error = yield* Effect.flip(repo.claim(pull, SessionName.make("x")))
+        expect(error._tag).toBe("DeskRepoError")
+        expect(error.message).toBe("Review Desk could not read or write its own records")
+      })
+    )
+  })
+})

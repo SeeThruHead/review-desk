@@ -1,0 +1,282 @@
+import type { Board } from "@review-desk/contract/Board.ts"
+import {
+  type CommentRequest,
+  DeliveryFailed,
+  NotConfigured,
+  PostFailed,
+  RoundLimitReached,
+  SidediffFailed,
+  type Summary,
+  type TriageReport,
+  UnknownPull
+} from "@review-desk/contract/Contract.ts"
+import { Count, IsoTime, Login, type PrKey, type SessionName, Text, Url } from "@review-desk/contract/Ids.ts"
+import type { PullFacts, Side, Thread } from "@review-desk/domain/Facts.ts"
+import { threadState } from "@review-desk/domain/Lifecycle.ts"
+import { markerOf, stamp } from "@review-desk/domain/Protocol.ts"
+import {
+  Context,
+  DateTime,
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  Ref,
+  Schedule,
+  Semaphore,
+  Stream,
+  SubscriptionRef
+} from "effect"
+import { Agents } from "../agents/Agents.ts"
+import { DeskConfig } from "../config/DeskConfig.ts"
+import { Forges } from "../forge/Forge.ts"
+import { Shell } from "../platform/Shell.ts"
+import { DeskRepo } from "../store/DeskRepo.ts"
+import { routingBrief } from "./Messages.ts"
+import { areaFor, plan, roleOf } from "./Plan.ts"
+
+const markerRounds = (thread: Thread | undefined, side: Side): number =>
+  Math.max(
+    0,
+    ...(thread?.comments ?? []).flatMap((comment) =>
+      Option.toArray(markerOf(comment.body))
+        .filter((marker) => marker.side === side)
+        .map((marker) => marker.round)
+    )
+  )
+
+export const roundFor = (thread: Thread | undefined, side: Side): number => {
+  const reviewerRounds = markerRounds(thread, "reviewer")
+
+  return side === "reviewer" ? reviewerRounds + 1 : Math.max(1, reviewerRounds)
+}
+
+const threadWith = (pull: PullFacts, commentId: string | null): Thread | undefined =>
+  commentId === null
+    ? undefined
+    : pull.threads.find((thread) => thread.comments.some((comment) => comment.id === commentId))
+
+export const summaryOf = (board: Board): Summary => ({
+  ready: Count.make(board.ready.length),
+  working: Count.make(board.cards.filter((card) => card.agent?.working === true).length),
+  talking: Count.make(board.cards.filter((card) => card.stage === "talking").length)
+})
+
+export class Desk extends Context.Service<
+  Desk,
+  {
+    readonly board: Stream.Stream<Board>
+    readonly summary: Stream.Stream<Summary>
+    readonly refresh: Effect.Effect<void>
+    readonly reportTriage: (report: TriageReport) => Effect.Effect<void, UnknownPull>
+    readonly claim: (key: PrKey, session: SessionName | null) => Effect.Effect<void, UnknownPull | DeliveryFailed>
+    readonly postComment: (
+      request: CommentRequest
+    ) => Effect.Effect<{ readonly url: Url }, UnknownPull | RoundLimitReached | PostFailed>
+    readonly openInSidediff: (key: PrKey) => Effect.Effect<void, UnknownPull | SidediffFailed | NotConfigured>
+  }
+>()("review-desk/server/Desk") {
+  static readonly layer = Layer.effect(
+    Desk,
+    Effect.gen(function* () {
+      const config = yield* DeskConfig
+      const forges = yield* Forges
+      const agents = yield* Agents
+      const repo = yield* DeskRepo
+      const shell = yield* Shell
+      const empty: Board = {
+        desk: Login.make(config.desk),
+        cards: [],
+        ready: [],
+        sidediff: config.sidediff !== null,
+        polledAt: null
+      }
+      const boardRef = yield* SubscriptionRef.make(empty)
+      const factsRef = yield* Ref.make<ReadonlyArray<PullFacts>>([])
+      const lock = yield* Semaphore.make(1)
+
+      const fetchRepo = (entry: (typeof config.repos)[number]) => {
+        const client = forges[entry.forge]
+        if (client === null) return Effect.succeed([])
+
+        return client.pulls(entry.slug).pipe(
+          Effect.tapError((error) => Effect.logWarning(error.message)),
+          Effect.orElseSucceed(() => [])
+        )
+      }
+
+      const fetchFacts = Effect.forEach(config.repos, fetchRepo, { concurrency: 2 }).pipe(
+        Effect.map((all) => all.flat())
+      )
+
+      const liveAgents = agents.list.pipe(
+        Effect.tapError((error) => Effect.logWarning(error.message)),
+        Effect.orElseSucceed(() => [])
+      )
+
+      const now = Effect.map(DateTime.now, (time) => IsoTime.make(DateTime.formatIso(time)))
+
+      const execute = Effect.fn("Desk.execute")(function* (steps: ReturnType<typeof plan>) {
+        yield* Effect.forEach(
+          steps.routes,
+          (route) =>
+            agents.prompt(route.session, route.message).pipe(
+              Effect.andThen(repo.claim(route.pull.key, route.session)),
+              Effect.andThen(repo.remember(route.pull.key, route.pull.checks, route.items)),
+              Effect.tap(() => Effect.logInfo(`routed ${route.pull.key} to ${route.session}`)),
+              Effect.catch((error) => Effect.logWarning(error.message))
+            ),
+          { discard: true }
+        )
+        yield* Effect.forEach(
+          steps.deliveries,
+          (delivery) =>
+            agents.prompt(delivery.agent, delivery.message).pipe(
+              Effect.andThen(repo.remember(delivery.pull.key, delivery.pull.checks, delivery.items)),
+              Effect.tap(() =>
+                Effect.logInfo(
+                  `delivered ${delivery.items.length} updates on ${delivery.pull.key} to ${delivery.agent}`
+                )
+              ),
+              Effect.catch((error) => Effect.logWarning(error.message))
+            ),
+          { discard: true }
+        )
+        yield* Effect.forEach(
+          steps.remember,
+          (entry) =>
+            repo
+              .remember(entry.pull.key, entry.pull.checks, entry.items)
+              .pipe(Effect.catch((error) => Effect.logWarning(error.message))),
+          { discard: true }
+        )
+      })
+
+      const cycle = lock
+        .withPermits(1)(
+          Effect.gen(function* () {
+            const [facts, live] = yield* Effect.all([fetchFacts, liveAgents], { concurrency: 2 })
+            yield* Ref.set(factsRef, facts)
+            const before = yield* repo.records
+            yield* execute(plan({ settings: config, facts, records: before, agents: live }))
+            const after = yield* repo.records
+            const steps = plan({ settings: config, facts, records: after, agents: live })
+            const polledAt = yield* now
+            yield* SubscriptionRef.set(boardRef, { ...empty, cards: steps.cards, ready: steps.ready, polledAt })
+          })
+        )
+        .pipe(
+          Effect.catchCause((cause) => Effect.logError("poll failed", cause)),
+          Effect.withSpan("Desk.cycle")
+        )
+
+      yield* Effect.forkScoped(Effect.repeat(cycle, Schedule.spaced(Duration.seconds(config.pollSeconds))))
+
+      const refresh = Effect.asVoid(Effect.forkDetach(cycle))
+
+      const pullOf = Effect.fnUntraced(function* (key: PrKey) {
+        const facts = yield* Ref.get(factsRef)
+        const found = facts.find((pull) => pull.key === key)
+        if (found === undefined) return yield* new UnknownPull({ key })
+
+        return found
+      })
+
+      const reportTriage = Effect.fn("Desk.reportTriage")(function* (report: TriageReport) {
+        yield* Effect.annotateCurrentSpan("pull", report.key)
+        yield* pullOf(report.key)
+        yield* repo
+          .saveTriage(report.key, { verdict: report.verdict, reason: report.reason }, report.settled)
+          .pipe(Effect.orDie)
+        yield* refresh
+      })
+
+      const claim = Effect.fn("Desk.claim")(function* (key: PrKey, session: SessionName | null) {
+        yield* Effect.annotateCurrentSpan("pull", key)
+        const pull = yield* pullOf(key)
+        const chosen = session ?? areaFor(config, pull)?.session
+        if (chosen === undefined)
+          return yield* new DeliveryFailed({
+            key,
+            reason: Text.make("no area in the config covers this repository; pass --session")
+          })
+        const brief = { owner: config.owner, limit: config.roundLimit, desk: config.desk }
+        yield* agents
+          .prompt(chosen, routingBrief(pull, brief))
+          .pipe(Effect.mapError((error) => new DeliveryFailed({ key, reason: Text.make(error.message) })))
+        yield* repo.claim(key, chosen).pipe(Effect.orDie)
+        yield* refresh
+      })
+
+      const postComment = Effect.fn("Desk.postComment")(function* (request: CommentRequest) {
+        yield* Effect.annotateCurrentSpan("pull", request.key)
+        const pull = yield* pullOf(request.key)
+        const records = yield* repo.records.pipe(Effect.orDie)
+        const role = roleOf(config, pull, records) ?? "reviewer"
+        const side: Side = role === "reviewer" ? "reviewer" : "author"
+        const thread = threadWith(pull, request.replyTo)
+        const round = roundFor(thread, side)
+        const limit = Count.make(config.roundLimit)
+        if (side === "reviewer" && round > config.roundLimit)
+          return yield* new RoundLimitReached({ key: pull.key, limit })
+        if (thread !== undefined && threadState(thread, config.roundLimit)._tag === "AtLimit")
+          return yield* new RoundLimitReached({ key: pull.key, limit })
+        const client = forges[pull.forge]
+        if (client === null)
+          return yield* new PostFailed({ key: pull.key, reason: Text.make(`${pull.forge} is not set up`) })
+        const body = stamp(
+          {
+            marker: { side, round: Count.make(round), outcome: request.outcome, desk: Login.make(config.desk) },
+            owner: config.owner,
+            limit: config.roundLimit
+          },
+          request.body
+        )
+        const url = yield* client
+          .post(pull, {
+            body,
+            replyTo: pull.forge === "github" ? request.replyTo : null,
+            path: request.path ?? thread?.path ?? null,
+            line: request.line ?? thread?.line ?? null
+          })
+          .pipe(Effect.mapError((error) => new PostFailed({ key: pull.key, reason: Text.make(error.message) })))
+        yield* refresh
+
+        return { url: Url.make(url) }
+      })
+
+      const openInSidediff = Effect.fn("Desk.openInSidediff")(function* (key: PrKey) {
+        yield* Effect.annotateCurrentSpan("pull", key)
+        const pull = yield* pullOf(key)
+        if (config.sidediff === null) return yield* new NotConfigured({ feature: Text.make("sidediff") })
+        const checkout = config.sidediff.checkouts[pull.repo]
+        if (checkout === undefined)
+          return yield* new SidediffFailed({
+            key,
+            reason: Text.make(`no checkout of ${pull.repo} is listed under sidediff.checkouts`)
+          })
+        const failed = (error: { readonly message: string }) =>
+          new SidediffFailed({ key, reason: Text.make(error.message) })
+        yield* shell.run("git", ["-C", checkout, "fetch", "origin", pull.base, pull.head]).pipe(Effect.mapError(failed))
+        yield* shell
+          .launch("sidediff", ["--open", `origin/${pull.base}...origin/${pull.head}`], checkout)
+          .pipe(Effect.mapError(failed))
+      })
+
+      const board = Stream.concat(Stream.fromEffect(SubscriptionRef.get(boardRef)), SubscriptionRef.changes(boardRef))
+
+      return Desk.of({
+        board,
+        summary: board.pipe(
+          Stream.map(summaryOf),
+          Stream.changesWith((a, b) => JSON.stringify(a) === JSON.stringify(b))
+        ),
+        refresh,
+        reportTriage,
+        claim,
+        postComment,
+        openInSidediff
+      })
+    })
+  )
+}

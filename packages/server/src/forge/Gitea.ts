@@ -1,0 +1,223 @@
+import { IsoTime, Login, PrNumber, type RepoSlug, Text, Url, prKey } from "@review-desk/contract/Ids.ts"
+import { Branch, type Comment, ForgeId, type PullFacts, type Thread } from "@review-desk/domain/Facts.ts"
+import { Duration, Effect, Schema } from "effect"
+import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
+import { type ForgeClient, ForgeError, type Post } from "./Forge.ts"
+
+const User = Schema.NullOr(Schema.Struct({ login: Schema.String }))
+
+const PullJson = Schema.Struct({
+  number: Schema.Finite,
+  title: Schema.String,
+  body: Schema.NullOr(Schema.String),
+  html_url: Schema.String,
+  state: Schema.Literals(["open", "closed"]),
+  merged: Schema.Boolean,
+  draft: Schema.optionalKey(Schema.Boolean),
+  mergeable: Schema.Boolean,
+  updated_at: Schema.String,
+  user: User,
+  head: Schema.Struct({ ref: Schema.String, sha: Schema.String }),
+  base: Schema.Struct({ ref: Schema.String }),
+  labels: Schema.NullOr(Schema.Array(Schema.Struct({ name: Schema.String }))),
+  requested_reviewers: Schema.NullOr(Schema.Array(Schema.Struct({ login: Schema.String })))
+})
+type PullJson = typeof PullJson.Type
+
+const ReviewJson = Schema.Struct({
+  id: Schema.Finite,
+  state: Schema.String,
+  body: Schema.String,
+  submitted_at: Schema.NullOr(Schema.String),
+  html_url: Schema.String,
+  user: User
+})
+
+const ReviewCommentJson = Schema.Struct({
+  id: Schema.Finite,
+  body: Schema.String,
+  path: Schema.String,
+  position: Schema.NullOr(Schema.Finite),
+  created_at: Schema.String,
+  html_url: Schema.String,
+  user: User,
+  resolver: Schema.optionalKey(Schema.NullOr(Schema.Struct({ login: Schema.String })))
+})
+type ReviewCommentJson = typeof ReviewCommentJson.Type
+
+const IssueCommentJson = Schema.Struct({
+  id: Schema.Finite,
+  body: Schema.String,
+  created_at: Schema.String,
+  html_url: Schema.String,
+  user: User
+})
+
+const FileJson = Schema.Struct({ filename: Schema.String })
+
+const StatusJson = Schema.Struct({ state: Schema.String, total_count: Schema.Finite })
+
+const loginOf = (user: typeof User.Type): Login => Login.make(user?.login ?? "ghost")
+
+const reviewStates: Readonly<Record<string, "approved" | "changes_requested" | "commented" | "pending">> = {
+  APPROVED: "approved",
+  REQUEST_CHANGES: "changes_requested",
+  PENDING: "pending"
+}
+
+const checksOf = (status: typeof StatusJson.Type) => {
+  if (status.total_count === 0) return "none" as const
+  if (status.state === "success") return "passed" as const
+  if (status.state === "pending") return "pending" as const
+
+  return "failed" as const
+}
+
+const threadKey = (comment: ReviewCommentJson) => `${comment.path}:${comment.position ?? 0}`
+
+export const threadsOf = (comments: ReadonlyArray<ReviewCommentJson>): ReadonlyArray<Thread> =>
+  [
+    ...Map.groupBy(
+      comments.toSorted((a, b) => a.id - b.id),
+      threadKey
+    ).values()
+  ].flatMap((group) =>
+    group[0] === undefined
+      ? []
+      : [
+          {
+            id: ForgeId.make(String(group[0].id)),
+            path: Text.make(group[0].path),
+            line: group[0].position,
+            resolved: group.some((comment) => comment.resolver !== undefined && comment.resolver !== null),
+            comments: group.map((comment): Comment => ({
+              id: ForgeId.make(String(comment.id)),
+              author: loginOf(comment.user),
+              body: Text.make(comment.body),
+              at: IsoTime.make(comment.created_at),
+              url: Url.make(comment.html_url)
+            }))
+          }
+        ]
+  )
+
+const failed = (error: { readonly message: string }) => new ForgeError({ forge: "gitea", reason: error.message })
+
+export const giteaClient = Effect.fnUntraced(function* (url: string, token: string) {
+  const http = (yield* HttpClient.HttpClient).pipe(
+    HttpClient.mapRequest((request) =>
+      request.pipe(
+        HttpClientRequest.prependUrl(`${url}/api/v1`),
+        HttpClientRequest.setHeader("authorization", `token ${token}`),
+        HttpClientRequest.setHeader("user-agent", "review-desk")
+      )
+    ),
+    HttpClient.filterStatusOk
+  )
+
+  const get = <S extends Schema.Top>(path: string, schema: S) =>
+    HttpClientRequest.get(path).pipe(
+      http.execute,
+      Effect.flatMap(HttpClientResponse.schemaBodyJson(schema)),
+      Effect.timeout(Duration.seconds(30)),
+      Effect.mapError(failed)
+    )
+
+  const factsFor = Effect.fnUntraced(function* (repo: RepoSlug, pull: PullJson) {
+    const base = `/repos/${repo}`
+    const [reviews, comments, files, status] = yield* Effect.all(
+      [
+        get(`${base}/pulls/${pull.number}/reviews`, Schema.Array(ReviewJson)),
+        get(`${base}/issues/${pull.number}/comments`, Schema.Array(IssueCommentJson)),
+        get(`${base}/pulls/${pull.number}/files`, Schema.Array(FileJson)),
+        get(`${base}/commits/${pull.head.sha}/status`, StatusJson)
+      ],
+      { concurrency: 4 }
+    )
+    const reviewComments = yield* Effect.forEach(
+      reviews,
+      (review) => get(`${base}/pulls/${pull.number}/reviews/${review.id}/comments`, Schema.Array(ReviewCommentJson)),
+      {
+        concurrency: 4
+      }
+    )
+
+    return {
+      key: prKey("gitea", repo, PrNumber.make(pull.number)),
+      forge: "gitea",
+      repo,
+      number: PrNumber.make(pull.number),
+      title: Text.make(pull.title),
+      body: Text.make(pull.body ?? ""),
+      url: Url.make(pull.html_url),
+      author: loginOf(pull.user),
+      head: Branch.make(pull.head.ref),
+      headSha: Text.make(pull.head.sha),
+      base: Branch.make(pull.base.ref),
+      draft: pull.draft ?? false,
+      state: pull.merged ? "merged" : pull.state,
+      labels: (pull.labels ?? []).map((label) => Text.make(label.name)),
+      requested: (pull.requested_reviewers ?? []).map((reviewer) => Login.make(reviewer.login)),
+      files: files.map((file) => Text.make(file.filename)),
+      checks: checksOf(status),
+      mergeable: pull.mergeable ? "yes" : "no",
+      reviews: reviews.map((review) => ({
+        id: ForgeId.make(String(review.id)),
+        author: loginOf(review.user),
+        state: reviewStates[review.state] ?? "commented",
+        body: Text.make(review.body),
+        at: IsoTime.make(review.submitted_at ?? pull.updated_at),
+        url: Url.make(review.html_url)
+      })),
+      threads: threadsOf(reviewComments.flat()),
+      comments: comments.map((comment) => ({
+        id: ForgeId.make(String(comment.id)),
+        author: loginOf(comment.user),
+        body: Text.make(comment.body),
+        at: IsoTime.make(comment.created_at),
+        url: Url.make(comment.html_url)
+      })),
+      updatedAt: IsoTime.make(pull.updated_at)
+    } satisfies PullFacts
+  })
+
+  const pulls = Effect.fn("Gitea.pulls")(function* (repo: RepoSlug) {
+    yield* Effect.annotateCurrentSpan("repo", repo)
+    const list = yield* get(`/repos/${repo}/pulls?state=all&sort=recentupdate&limit=30`, Schema.Array(PullJson))
+
+    return yield* Effect.forEach(
+      list.filter((pull) => pull.state === "open" || pull.merged),
+      (pull) => factsFor(repo, pull),
+      { concurrency: 2 }
+    )
+  })
+
+  const Created = Schema.Struct({ html_url: Schema.String })
+
+  const post = Effect.fn("Gitea.post")(function* (pull: PullFacts, input: Post) {
+    yield* Effect.annotateCurrentSpan("pull", pull.key)
+    const request =
+      input.path === null
+        ? HttpClientRequest.post(`/repos/${pull.repo}/issues/${pull.number}/comments`).pipe(
+            HttpClientRequest.bodyJsonUnsafe({ body: input.body })
+          )
+        : HttpClientRequest.post(`/repos/${pull.repo}/pulls/${pull.number}/reviews`).pipe(
+            HttpClientRequest.bodyJsonUnsafe({
+              event: "COMMENT",
+              body: "",
+              commit_id: pull.headSha,
+              comments: [{ path: input.path, body: input.body, new_position: input.line ?? 1 }]
+            })
+          )
+    const created = yield* request.pipe(
+      http.execute,
+      Effect.flatMap(HttpClientResponse.schemaBodyJson(Created)),
+      Effect.timeout(Duration.seconds(30)),
+      Effect.mapError(failed)
+    )
+
+    return created.html_url
+  })
+
+  return { pulls, post } satisfies ForgeClient
+})

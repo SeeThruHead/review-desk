@@ -1,7 +1,7 @@
 import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
 import { Board, Settled, Verdict } from "./Board.ts"
-import { PrKey, SessionName, Text } from "./Ids.ts"
+import { Count, PrKey, SessionName, Text, Url } from "./Ids.ts"
 
 export class UnknownPull extends Schema.TaggedError<UnknownPull, { readonly brand: unique symbol }>()("UnknownPull", {
   key: PrKey
@@ -38,6 +38,39 @@ export class DeliveryFailed extends Schema.TaggedError<DeliveryFailed, { readonl
   }
 }
 
+export class RoundLimitReached extends Schema.TaggedError<RoundLimitReached, { readonly brand: unique symbol }>()(
+  "RoundLimitReached",
+  { key: PrKey, limit: Count }
+) {
+  override get message() {
+    return `this thread on ${this.key} has used all ${this.limit} agent rounds; it is left for a person now, so do not reply`
+  }
+}
+
+export class PostFailed extends Schema.TaggedError<PostFailed, { readonly brand: unique symbol }>()("PostFailed", {
+  key: PrKey,
+  reason: Text
+}) {
+  override get message() {
+    return `could not post to ${this.key}: ${this.reason}`
+  }
+}
+
+export const CommentOutcome = Schema.Literals(["open", "fixed", "answered", "dropped"])
+
+export const CommentRequest = Schema.Struct({
+  key: PrKey,
+  body: Text,
+  outcome: CommentOutcome,
+  replyTo: Schema.NullOr(Text),
+  path: Schema.NullOr(Text),
+  line: Schema.NullOr(Schema.Int)
+})
+export type CommentRequest = typeof CommentRequest.Type
+
+export const Summary = Schema.Struct({ ready: Count, working: Count, talking: Count })
+export type Summary = typeof Summary.Type
+
 export const TriageReport = Schema.Struct({
   key: PrKey,
   verdict: Verdict,
@@ -53,6 +86,12 @@ export const DeskRpcs = RpcGroup.make(
     error: Schema.Union([UnknownPull, SidediffFailed, NotConfigured])
   }),
   Rpc.make("ReportTriage", { payload: TriageReport, error: UnknownPull }),
+  Rpc.make("WatchSummary", { success: Summary, stream: true }),
+  Rpc.make("PostComment", {
+    payload: CommentRequest,
+    success: Schema.Struct({ url: Url }),
+    error: Schema.Union([UnknownPull, RoundLimitReached, PostFailed])
+  }),
   Rpc.make("Claim", {
     payload: { key: PrKey, session: Schema.NullOr(SessionName) },
     error: Schema.Union([UnknownPull, DeliveryFailed])

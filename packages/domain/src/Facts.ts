@@ -49,6 +49,7 @@ export const PullFacts = Schema.Struct({
   url: Url,
   author: Login,
   head: Branch,
+  headSha: Text,
   base: Branch,
   draft: Schema.Boolean,
   state: PullState,

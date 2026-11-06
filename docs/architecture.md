@@ -31,7 +31,9 @@ We chose A. B can only reuse sth-ui's compiled CSS, and that half works: the com
 
 The real build, measured the same way after it settled (polling two repositories every 15 seconds, no page open): server 83 MB, tray 40 MB, binary 63 MB. The server is a little over the 80 MB the brief allowed for; the extra over the spike is the SQLite driver, the CLI and the RPC client. The tray's memory is macOS's menu bar code, not Rust: prwatch's Swift menu bar app sits at about 26 MB.
 
-Still owed: the long memory soak (ticket "Memory soak"). The desk is meant to run for months without a restart; a four-minute run showed the Rust spike flat and the Bun spike growing under a load 600 times the real one, which is too short to call. The harness in `spike/soak` is ready for an overnight run.
+The desk is meant to run for months without a restart, so the compiled server ran for eight hours under a load far above the real one (`spike/soak/server_soak.py`): a fake GitHub serving 30 pull requests with one title changing on every request, a poll every second (26,000 polls), and two clients opening the page and the board stream every few seconds and dropping them. Its memory rose for the first two hours while Bun's heap settled, then stayed flat. The half-hour averages over the last six hours sit between 96 and 105 MB with no trend, the highest single reading was 127 MB, and the log had no warnings. `spike/soak/graph.py` draws the graph from the samples.
+
+![Server memory over the eight-hour soak: flat at about 100 MB after the first two hours](memory-soak.svg)
 
 ## The lifecycle
 

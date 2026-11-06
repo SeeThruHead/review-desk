@@ -1,6 +1,6 @@
 ---
 id: rd-a3c6
-status: open
+status: closed
 deps: [rd-zbu9, rd-21ys]
 links: []
 created: 2026-11-06T03:18:32Z
@@ -17,3 +17,9 @@ Built straight in sth-ui components, no mockups. Columns for the lifecycle; the 
 
 Screenshots at desktop and phone widths shown to Shane; stories for every component and page state; tests pass.
 
+
+## Notes
+
+**2026-11-06T05:45:22Z**
+
+Board built story-first in sth-ui: 15 component and page story files with play tests (desktop and the Phone story), 100% component coverage, foldkit story tests for update. Screenshots in the end-to-end report.

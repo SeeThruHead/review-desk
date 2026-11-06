@@ -1,6 +1,6 @@
 ---
 id: rd-ri3d
-status: open
+status: closed
 deps: [rd-7bjg]
 links: []
 created: 2026-11-06T03:18:32Z
@@ -17,3 +17,9 @@ Computed from forge data without an agent: stacked (base is another open PR's br
 
 Pure functions with property tests (ordering is total and stable, stacks never ordered child before parent).
 
+
+## Notes
+
+**2026-11-06T05:45:22Z**
+
+domain/Relations.ts: stacked, conflicting and stated dependencies; readyOrder by verdict, stack depth, age, with tests including a stacking loop.

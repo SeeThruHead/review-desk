@@ -1,6 +1,6 @@
 ---
 id: rd-aisp
-status: open
+status: closed
 deps: [rd-ojj7]
 links: []
 created: 2026-11-06T03:18:31Z
@@ -17,3 +17,9 @@ Typed config (Schema-decoded file): trusted repos, trusted people, area -> Herdr
 
 Property tests prove no untrusted item can reach delivery; bad config fails at start with an actionable message; 100% coverage of the gate.
 
+
+## Notes
+
+**2026-11-06T05:45:22Z**
+
+DeskConfig decodes config.json with Schema and fails with ConfigUnreadable naming the path. Trust.ts with property tests (nothing outside the lists reaches an agent); Plan.test.ts proves untrusted pull requests are shown but never routed or delivered.

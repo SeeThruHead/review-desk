@@ -1,6 +1,6 @@
 ---
 id: rd-js1x
-status: open
+status: closed
 deps: [rd-ojj7]
 links: []
 created: 2026-11-06T03:18:32Z
@@ -17,3 +17,9 @@ Every agent comment posted through Review Desk carries the visible label (AI age
 
 Round-trip property test; old marker versions keep decoding (fixtures); limit enforced in tests on both sides.
 
+
+## Notes
+
+**2026-11-06T05:45:22Z**
+
+domain/Protocol.ts stamps the label and a versioned marker; round-trip property test; the desk refuses a fourth reviewer round (RoundLimitReached). Proved live: 6 GitHub threads and the Gitea threads settled by marker outcome.

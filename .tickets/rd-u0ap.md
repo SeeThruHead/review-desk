@@ -1,6 +1,6 @@
 ---
 id: rd-u0ap
-status: open
+status: closed
 deps: [rd-21ys]
 links: []
 created: 2026-11-06T03:18:33Z
@@ -17,3 +17,9 @@ tray-icon crate, macOS and Linux. Starts and supervises the server binary, shows
 
 Runs on the mini with no Dock icon; restarts a killed server; count matches the board.
 
+
+## Notes
+
+**2026-11-06T05:45:22Z**
+
+tray/: tray-icon, accessory policy (macOS reports UIElement, no Dock icon), restarts a killed server (verified), stops it on Quit and SIGTERM (verified), title shows the ready count from WatchSummary.

@@ -1,6 +1,6 @@
 ---
 id: rd-u5l3
-status: open
+status: closed
 deps: [rd-7bjg, rd-qtkk, rd-aisp, rd-js1x]
 links: []
 created: 2026-11-06T03:18:32Z
@@ -17,3 +17,9 @@ prwatch parity: new reviews, comments, threads and CI results on my pull request
 
 Every change kind delivered once; untrusted and over-limit items not delivered and shown on the board instead.
 
+
+## Notes
+
+**2026-11-06T05:45:22Z**
+
+Plan.ts delivers the other side's new comments and CI failures to the agent on the branch; first sight is a baseline; at-limit threads are left for a person. Live: author agents received and answered every finding on GitHub and Gitea.

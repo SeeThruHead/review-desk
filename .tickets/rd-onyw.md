@@ -1,6 +1,6 @@
 ---
 id: rd-onyw
-status: open
+status: closed
 deps: [rd-7bjg, rd-qtkk, rd-aisp]
 links: []
 created: 2026-11-06T03:18:32Z
@@ -17,3 +17,9 @@ A trusted person's review request or @mention on a trusted repo becomes an intak
 
 Routing rules unit-tested; an intake demoed end to end in an isolated instance against a test repo; the review desk rule rewritten for Review Desk commands.
 
+
+## Notes
+
+**2026-11-06T05:45:22Z**
+
+Requests by review request or the agent-review label route to the area's session with the brief; review-desk claim for manual claims. Agent rule rewritten for Review Desk in docs/agent-rule.md. Live: both sandbox PRs routed to rd-reviewer.

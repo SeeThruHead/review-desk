@@ -1,6 +1,6 @@
 ---
 id: rd-7bjg
-status: open
+status: closed
 deps: [rd-ojj7]
 links: []
 created: 2026-11-06T03:18:32Z
@@ -17,3 +17,9 @@ Behaviour from prwatch's GitHub.ts, Gitea.ts, Changes.ts, Watcher.ts: cheap stam
 
 Decoding tested against recorded fixtures with no private data; change detection tests ported; polling one account against live GitHub in an isolated instance works.
 
+
+## Notes
+
+**2026-11-06T05:45:22Z**
+
+forge/GitHub.ts (GraphQL) and forge/Gitea.ts (REST) read pull requests, reviews, threads, comments, files and CI; post inline comments, replies and top-level comments. Exercised live on both sandboxes.

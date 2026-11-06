@@ -1,6 +1,6 @@
 ---
 id: rd-03jo
-status: open
+status: closed
 deps: [rd-21ys]
 links: []
 created: 2026-11-06T03:18:32Z
@@ -17,3 +17,9 @@ A command the reviewing agent runs to report its verdict to the desk: needs your
 
 Command decodes input with Schema and rejects bad input with an actionable message; verdict shows on the card.
 
+
+## Notes
+
+**2026-11-06T05:45:22Z**
+
+review-desk triage stores the verdict; the card shows it. Live: the reviewer reported skim on both PRs and they moved to Ready for you.

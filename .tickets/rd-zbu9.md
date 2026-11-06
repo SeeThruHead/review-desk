@@ -1,6 +1,6 @@
 ---
 id: rd-zbu9
-status: open
+status: closed
 deps: [rd-ojj7, rd-js1x]
 links: []
 created: 2026-11-06T03:18:31Z
@@ -17,3 +17,9 @@ Pure state model for both roles (my PR, PR I review): waiting for review, reques
 
 Story-style tests for every transition, including peers without Review Desk and human comments interleaved; ready-for-you never reached while an agent thread is open under the limit.
 
+
+## Notes
+
+**2026-11-06T05:45:22Z**
+
+domain/Lifecycle.ts: every stage, both roles, peers without markers, human comments interleaved, the round limit. 100% coverage.

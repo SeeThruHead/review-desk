@@ -1,6 +1,6 @@
 ---
 id: rd-qtkk
-status: open
+status: closed
 deps: [rd-ojj7]
 links: []
 created: 2026-11-06T03:18:32Z
@@ -17,3 +17,9 @@ Port prwatch's Herdr host: list agents and panes with working directories and bu
 
 Tests against recorded herdr output; delivery demoed to a scratch Herdr agent in an isolated instance, never Shane's running sessions.
 
+
+## Notes
+
+**2026-11-06T05:45:22Z**
+
+agents/Agents.ts lists Herdr agents with cwd, branch and remote, prompts them with herdr agent prompt. Delivered to scratch agents rd-reviewer, rd-author and rd-author-gitea in their own workspace.

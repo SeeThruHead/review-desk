@@ -1,6 +1,6 @@
 ---
 id: rd-ojj7
-status: open
+status: closed
 deps: []
 links: []
 created: 2026-11-06T03:18:31Z
@@ -17,3 +17,9 @@ Bun workspace (server, web, shared contract) and a Cargo crate for the tray. moo
 
 bun run check passes locally; CI green on Gitea; lint plugin rules have fixtures; attribution hook tested; no employer names or internal hostnames in the repo.
 
+
+## Notes
+
+**2026-11-06T05:52:23Z**
+
+Workspace (lint, contract, domain, web, server packages and the tray crate), moon tasks over package scripts, TypeScript 7 with tsgo, oxlint house rules with fixtures, oxfmt, lefthook with the attribution hook, AGENTS.md. CI green on Gitea (run 1835).

@@ -17,3 +17,9 @@ Run Review Desk beside prwatch on separate data, compare deliveries, then switch
 
 A week of matching deliveries, then prwatch stopped and the rules updated.
 
+
+## Notes
+
+**2026-11-06T05:52:24Z**
+
+Needs Shane: run beside prwatch, then switch. docs/agent-rule.md is the new agent rule to install.

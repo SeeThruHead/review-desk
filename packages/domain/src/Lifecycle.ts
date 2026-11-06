@@ -52,10 +52,10 @@ const isHumanReview = (review: Review): boolean => {
   return review.state === "commented" && review.body.trim().length > 0
 }
 
-const humanReviewed = (facts: PullFacts, role: Role, desk: string): boolean =>
+const humanReviewed = (facts: PullFacts, role: Role, logins: ReadonlyArray<string>): boolean =>
   facts.reviews
     .filter(isHumanReview)
-    .some((review) => role === "author" || review.author.toLowerCase() === desk.toLowerCase())
+    .some((review) => role === "author" || logins.some((login) => login.toLowerCase() === review.author.toLowerCase()))
 
 const reviewerPosted = (facts: PullFacts): boolean =>
   [
@@ -66,7 +66,7 @@ const reviewerPosted = (facts: PullFacts): boolean =>
     .flatMap((body) => Option.toArray(markerOf(body)))
     .some((marker) => marker.side === "reviewer")
 
-export type Desk = { readonly login: string; readonly limit: number; readonly intakeLabel: string }
+export type Desk = { readonly logins: ReadonlyArray<string>; readonly limit: number; readonly intakeLabel: string }
 
 export type Context = {
   readonly role: Role
@@ -90,7 +90,7 @@ const quietStage = (facts: PullFacts, desk: Desk, context: Context): Stage => {
 
 export const stageOf = (facts: PullFacts, desk: Desk, context: Context, states: ReadonlyArray<ThreadState>): Stage => {
   if (facts.state === "merged") return "merged"
-  if (humanReviewed(facts, context.role, desk.login)) return "reviewed"
+  if (humanReviewed(facts, context.role, desk.logins)) return "reviewed"
   if (states.some((state) => state._tag === "Open")) return "talking"
   if (!reviewerPosted(facts)) return quietStage(facts, desk, context)
   if (context.role === "reviewer" && context.triage === null) return "reviewing"

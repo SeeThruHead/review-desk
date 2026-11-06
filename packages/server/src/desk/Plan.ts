@@ -13,7 +13,7 @@ import { type Brief, type Item, routingBrief, updateMessage } from "./Messages.t
 
 export type Settings = Pick<
   DeskSettings,
-  "desk" | "owner" | "roles" | "repos" | "people" | "areas" | "roundLimit" | "intakeLabel" | "sidediff"
+  "desk" | "aliases" | "owner" | "roles" | "repos" | "people" | "areas" | "roundLimit" | "intakeLabel" | "sidediff"
 >
 
 export type Inputs = {
@@ -51,14 +51,18 @@ type Keyed = Item & { readonly key: string }
 
 const same = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase()
 
+const loginsOf = (settings: Settings): ReadonlyArray<string> => [settings.desk, ...settings.aliases]
+
+const isMe = (settings: Settings, login: string): boolean => loginsOf(settings).some((mine) => same(mine, login))
+
 const isAsked = (settings: Settings, pull: PullFacts): boolean => {
-  if (pull.requested.some((login) => same(login, settings.desk))) return true
+  if (pull.requested.some((login) => isMe(settings, login))) return true
 
   return pull.labels.some((label) => label === settings.intakeLabel)
 }
 
 export const roleOf = (settings: Settings, pull: PullFacts, records: Records): Role | null => {
-  if (settings.roles.includes("author") && same(pull.author, settings.desk)) return "author"
+  if (settings.roles.includes("author") && isMe(settings, pull.author)) return "author"
   if (!settings.roles.includes("reviewer")) return null
   if (records.claims.has(pull.key)) return "reviewer"
 
@@ -130,7 +134,7 @@ const atLimit = (pull: PullFacts, limit: number): ReadonlySet<string> =>
 
 const forMe = (settings: Settings, side: Side, item: Keyed): boolean =>
   Option.match(markerOf(item.comment.body), {
-    onNone: () => !same(item.comment.author, settings.desk) && isTrustedPerson(settings, item.comment.author),
+    onNone: () => !isMe(settings, item.comment.author) && isTrustedPerson(settings, item.comment.author),
     onSome: (marker) => marker.side !== side
   })
 
@@ -202,7 +206,11 @@ export const plan = (input: Inputs): Plan => {
 
     return role === null ? [] : [{ pull, role, trusted: trustedPull(input.settings, pull, role) }]
   })
-  const desk = { login: input.settings.desk, limit: input.settings.roundLimit, intakeLabel: input.settings.intakeLabel }
+  const desk = {
+    logins: loginsOf(input.settings),
+    limit: input.settings.roundLimit,
+    intakeLabel: input.settings.intakeLabel
+  }
   const cards = considered.map((entry) =>
     cardOf(entry.pull, desk, {
       role: entry.role,

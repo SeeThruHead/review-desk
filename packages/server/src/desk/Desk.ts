@@ -56,6 +56,12 @@ const threadWith = (pull: PullFacts, commentId: string | null): Thread | undefin
     ? undefined
     : pull.threads.find((thread) => thread.comments.some((comment) => comment.id === commentId))
 
+export const threadReplyTarget = (pull: PullFacts, replyTo: string | null): string | null => {
+  if (pull.forge !== "github") return null
+
+  return threadWith(pull, replyTo) === undefined ? null : replyTo
+}
+
 export const summaryOf = (board: Board): Summary => ({
   ready: Count.make(board.ready.length),
   working: Count.make(board.cards.filter((card) => card.agent?.working === true).length),
@@ -235,7 +241,7 @@ export class Desk extends Context.Service<
         const url = yield* client
           .post(pull, {
             body,
-            replyTo: pull.forge === "github" ? request.replyTo : null,
+            replyTo: threadReplyTarget(pull, request.replyTo),
             path: request.path ?? thread?.path ?? null,
             line: request.line ?? thread?.line ?? null
           })

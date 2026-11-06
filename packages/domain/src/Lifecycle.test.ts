@@ -3,7 +3,7 @@ import { PrKey, SessionName, Text } from "@review-desk/contract/Ids.ts"
 import { alex, fromAuthor, fromPerson, fromReviewer, pull, review, shane, thread } from "./Facts.testing.ts"
 import { type Context, cardOf, threadState } from "./Lifecycle.ts"
 
-const desk = { login: "shane", limit: 3, intakeLabel: "agent-review" }
+const desk = { logins: ["shane", "shane-gitea"], limit: 3, intakeLabel: "agent-review" }
 
 const reviewing: Context = { role: "reviewer", trusted: true, claimed: false, triage: null, agent: null, relations: [] }
 

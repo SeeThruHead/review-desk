@@ -14,6 +14,8 @@ export type PullCardProps<M> = {
   readonly onOpenInSidediff: M
 }
 
+const forgeName = { github: "GitHub", gitea: "Gitea" } as const
+
 const agentStages: ReadonlySet<Stage> = new Set(["waiting", "requested", "reviewing", "talking"])
 
 const showsAgent = (card: Card): boolean => card.trusted && agentStages.has(card.stage)
@@ -72,7 +74,7 @@ const Actions = <M>(h: HtmlBuilder<M>, props: PullCardProps<M>): Html =>
         target: "_blank",
         rel: "noreferrer",
         size: "sm",
-        children: ["Open on GitHub"]
+        children: [`Open on ${forgeName[props.card.forge]}`]
       }),
       ...(props.sidediff
         ? [

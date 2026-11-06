@@ -16,6 +16,7 @@ export const Role = Schema.Literals(["author", "reviewer"])
 
 export const DeskSettings = Schema.Struct({
   desk: Login,
+  aliases: Schema.Array(Login),
   owner: Schema.String,
   roles: Schema.Array(Role),
   repos: Schema.Array(RepoRef),

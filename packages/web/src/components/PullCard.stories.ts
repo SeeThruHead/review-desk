@@ -9,6 +9,7 @@ import {
   waitingCard
 } from "@review-desk/contract/Sample.testing.ts"
 import type { Card } from "@review-desk/contract/Board.ts"
+import { Url } from "@review-desk/contract/Ids.ts"
 import { expect, userEvent, waitFor, within } from "storybook/test"
 import { logged, story } from "../stories/harness.testing.ts"
 import { PullCard } from "./PullCard.ts"
@@ -118,5 +119,17 @@ export const AwaitingTheirHuman: StoryObj = {
     const pull = await article(canvasElement, awaitingThemCard.title)
     await expect(pull.getByText("1 thread settled by agents")).toBeVisible()
     await expect(pull.queryByText("Needs your architectural eye")).toBeNull()
+  }
+}
+
+export const OnGitea: StoryObj = {
+  render: card({ ...awaitingThemCard, forge: "gitea", url: Url.make("https://gitea.example/sth/sandbox/pulls/1") }),
+  play: async ({ canvasElement }) => {
+    const pull = await article(canvasElement, awaitingThemCard.title)
+    await expect(pull.getByRole("link", { name: "Open on Gitea" })).toHaveAttribute(
+      "href",
+      "https://gitea.example/sth/sandbox/pulls/1"
+    )
+    await expect(pull.queryByRole("link", { name: "Open on GitHub" })).toBeNull()
   }
 }

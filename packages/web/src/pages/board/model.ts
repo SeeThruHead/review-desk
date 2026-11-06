@@ -1,5 +1,6 @@
 import { Board, type Card, type Verdict } from "@review-desk/contract/Board.ts"
 import { PrKey } from "@review-desk/contract/Ids.ts"
+import { countIn, sectionOf } from "@review-desk/domain/Queue.ts"
 import { DateTime, Schema } from "effect"
 
 export const Connection = Schema.Literals(["connecting", "live", "lost"])
@@ -20,14 +21,7 @@ const sectionOrder: ReadonlyArray<SectionName> = ["working", "queue", "history"]
 
 const verdictOrder: ReadonlyArray<Verdict> = ["architecture", "look", "skim"]
 
-const isReadyForMe = (card: Card): boolean => card.stage === "ready" && card.role === "reviewer"
-
-const sectionOf = (card: Card): SectionName | undefined => {
-  if (isReadyForMe(card)) return undefined
-  if (card.stage === "reviewed" || card.stage === "merged") return "history"
-
-  return card.agent?.working === true ? "working" : "queue"
-}
+const isReadyForMe = (card: Card): boolean => sectionOf(card) === "ready"
 
 const newestFirst = (cards: ReadonlyArray<Card>): ReadonlyArray<Card> =>
   cards.toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))
@@ -53,7 +47,7 @@ export const readyGroups = (
 
 export const readyCount = (board: Board): number => board.cards.filter(isReadyForMe).length
 
-export const workingCount = (board: Board): number => board.cards.filter((card) => card.agent?.working === true).length
+export const workingCount = (board: Board): number => countIn(board.cards, "working")
 
 export const sectionsOf = (
   board: Board

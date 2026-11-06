@@ -14,6 +14,7 @@ import { Count, IsoTime, Login, type PrKey, type SessionName, Text, Url } from "
 import type { PullFacts, Side, Thread } from "@review-desk/domain/Facts.ts"
 import { threadState } from "@review-desk/domain/Lifecycle.ts"
 import { markerOf, stamp } from "@review-desk/domain/Protocol.ts"
+import { countIn } from "@review-desk/domain/Queue.ts"
 import {
   Context,
   DateTime,
@@ -64,7 +65,7 @@ export const threadReplyTarget = (pull: PullFacts, replyTo: string | null): stri
 
 export const summaryOf = (board: Board): Summary => ({
   ready: Count.make(board.ready.length),
-  working: Count.make(board.cards.filter((card) => card.agent?.working === true).length),
+  working: Count.make(countIn(board.cards, "working")),
   talking: Count.make(board.cards.filter((card) => card.stage === "talking").length)
 })
 
@@ -106,8 +107,12 @@ export class Desk extends Context.Service<
         if (client === null) return Effect.succeed([])
 
         return client.pulls(entry.slug).pipe(
-          Effect.tapError((error) => Effect.logWarning(error.message)),
-          Effect.orElseSucceed(() => [])
+          Effect.tapError((error) => Effect.logWarning(`${error.message}; keeping the last copy of ${entry.slug}`)),
+          Effect.catch(() =>
+            Effect.map(Ref.get(factsRef), (facts) =>
+              facts.filter((pull) => pull.forge === entry.forge && pull.repo === entry.slug)
+            )
+          )
         )
       }
 

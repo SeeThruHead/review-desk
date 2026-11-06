@@ -133,6 +133,60 @@ export const threadsOf = (comments: ReadonlyArray<ReviewCommentJson>): ReadonlyA
         ]
   )
 
+type Details = {
+  readonly reviews: ReadonlyArray<typeof ReviewJson.Type>
+  readonly reviewComments: ReadonlyArray<ReviewCommentJson>
+  readonly comments: ReadonlyArray<typeof IssueCommentJson.Type>
+  readonly files: ReadonlyArray<typeof FileJson.Type>
+  readonly status: typeof StatusJson.Type
+}
+
+const noDetails: Details = {
+  reviews: [],
+  reviewComments: [],
+  comments: [],
+  files: [],
+  status: { state: "", total_count: 0 }
+}
+
+export const factsOf = (repo: RepoSlug, pull: PullJson, details: Details): PullFacts => ({
+  key: prKey("gitea", repo, PrNumber.make(pull.number)),
+  forge: "gitea",
+  repo,
+  number: PrNumber.make(pull.number),
+  title: Text.make(pull.title),
+  body: Text.make(pull.body ?? ""),
+  url: Url.make(pull.html_url),
+  author: loginOf(pull.user),
+  head: Branch.make(pull.head.ref),
+  headSha: Text.make(pull.head.sha),
+  base: Branch.make(pull.base.ref),
+  draft: pull.draft ?? false,
+  state: pull.merged ? "merged" : pull.state,
+  labels: (pull.labels ?? []).map((label) => Text.make(label.name)),
+  requested: (pull.requested_reviewers ?? []).map((reviewer) => Login.make(reviewer.login)),
+  files: details.files.map((file) => Text.make(file.filename)),
+  checks: checksOf(details.status),
+  mergeable: pull.mergeable ? "yes" : "no",
+  reviews: details.reviews.map((review) => ({
+    id: ForgeId.make(String(review.id)),
+    author: loginOf(review.user),
+    state: reviewStates[review.state] ?? "commented",
+    body: Text.make(review.body),
+    at: IsoTime.make(review.submitted_at ?? pull.updated_at),
+    url: Url.make(review.html_url)
+  })),
+  threads: threadsOf(details.reviewComments),
+  comments: details.comments.map((comment) => ({
+    id: ForgeId.make(String(comment.id)),
+    author: loginOf(comment.user),
+    body: Text.make(comment.body),
+    at: IsoTime.make(comment.created_at),
+    url: Url.make(comment.html_url)
+  })),
+  updatedAt: IsoTime.make(pull.updated_at)
+})
+
 const failed = (error: { readonly message: string }) => new ForgeError({ forge: "gitea", reason: error.message })
 
 export const giteaClient = Effect.fnUntraced(function* (url: string, token: string) {
@@ -155,7 +209,7 @@ export const giteaClient = Effect.fnUntraced(function* (url: string, token: stri
       Effect.mapError(failed)
     )
 
-  const factsFor = Effect.fnUntraced(function* (repo: RepoSlug, pull: PullJson) {
+  const detailsFor = Effect.fnUntraced(function* (repo: RepoSlug, pull: PullJson) {
     const base = `/repos/${repo}`
     const [reviews, comments, files, status] = yield* Effect.all(
       [
@@ -174,54 +228,25 @@ export const giteaClient = Effect.fnUntraced(function* (url: string, token: stri
       }
     )
 
-    return {
-      key: prKey("gitea", repo, PrNumber.make(pull.number)),
-      forge: "gitea",
-      repo,
-      number: PrNumber.make(pull.number),
-      title: Text.make(pull.title),
-      body: Text.make(pull.body ?? ""),
-      url: Url.make(pull.html_url),
-      author: loginOf(pull.user),
-      head: Branch.make(pull.head.ref),
-      headSha: Text.make(pull.head.sha),
-      base: Branch.make(pull.base.ref),
-      draft: pull.draft ?? false,
-      state: pull.merged ? "merged" : pull.state,
-      labels: (pull.labels ?? []).map((label) => Text.make(label.name)),
-      requested: (pull.requested_reviewers ?? []).map((reviewer) => Login.make(reviewer.login)),
-      files: files.map((file) => Text.make(file.filename)),
-      checks: checksOf(status),
-      mergeable: pull.mergeable ? "yes" : "no",
-      reviews: reviews.map((review) => ({
-        id: ForgeId.make(String(review.id)),
-        author: loginOf(review.user),
-        state: reviewStates[review.state] ?? "commented",
-        body: Text.make(review.body),
-        at: IsoTime.make(review.submitted_at ?? pull.updated_at),
-        url: Url.make(review.html_url)
-      })),
-      threads: threadsOf(reviewComments.flat()),
-      comments: comments.map((comment) => ({
-        id: ForgeId.make(String(comment.id)),
-        author: loginOf(comment.user),
-        body: Text.make(comment.body),
-        at: IsoTime.make(comment.created_at),
-        url: Url.make(comment.html_url)
-      })),
-      updatedAt: IsoTime.make(pull.updated_at)
-    } satisfies PullFacts
+    return { reviews, reviewComments: reviewComments.flat(), comments, files, status } satisfies Details
   })
 
   const pulls = Effect.fn("Gitea.pulls")(function* (repo: RepoSlug) {
     yield* Effect.annotateCurrentSpan("repo", repo)
-    const list = yield* get(`/repos/${repo}/pulls?state=all&sort=recentupdate&limit=30`, Schema.Array(PullJson))
-
-    return yield* Effect.forEach(
-      list.filter((pull) => pull.state === "open" || pull.merged),
-      (pull) => factsFor(repo, pull),
+    const [open, closed] = yield* Effect.all(
+      [
+        get(`/repos/${repo}/pulls?state=open&sort=recentupdate&limit=50`, Schema.Array(PullJson)),
+        get(`/repos/${repo}/pulls?state=closed&sort=recentupdate&limit=5`, Schema.Array(PullJson))
+      ],
       { concurrency: 2 }
     )
+    const detailed = yield* Effect.forEach(
+      open,
+      (pull) => Effect.map(detailsFor(repo, pull), (details) => factsOf(repo, pull, details)),
+      { concurrency: 2 }
+    )
+
+    return [...detailed, ...closed.filter((pull) => pull.merged).map((pull) => factsOf(repo, pull, noDetails))]
   })
 
   const Created = Schema.Struct({ html_url: Schema.String })

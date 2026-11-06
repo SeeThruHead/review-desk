@@ -1,5 +1,5 @@
 ---
-when: "When a [review-desk] message routes a pull request to you, or brings updates on one."
+when: "When a [review-desk] message arrives (a routed review, updates on a pull request, or CI on your branch), and before polling for reviews or CI on a machine where Review Desk runs."
 ---
 
 # Working a pull request from Review Desk

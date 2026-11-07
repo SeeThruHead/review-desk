@@ -1,6 +1,6 @@
 ---
 id: ssu-r6ha
-status: open
+status: closed
 deps: [ssu-dlu4]
 links: []
 created: 2026-11-07T07:32:45Z
@@ -23,3 +23,7 @@ src/theme holds one sth-ui theme for the app (palette, primary colour, radius, f
 **2026-11-07T07:39:20Z**
 
 From ssu-dlu4: Storybook's first cold load once showed a StyleX 'Invalid empty selector' dev overlay from @stylexjs/unplugin collecting CSS (lightningcss), gone on reload. If theme work makes it repeat, look at the empty-selector rule in the collected CSS.
+
+**2026-11-07T08:01:02Z**
+
+Proof (70d4eca). Changes: src/theme/theme.ts is the app's one sth-ui theme (primaryColor blue, themes list), spread into ThemeProvider by the board view and the story harness; the 18 light-dark(#hex) values in AgentStatus, PullRow, Section, Settled, ThreadBoard now use sth-ui tokens (colors.defaultBorder, defaultHover, dimmed, default, placeholder; palette green/blue shades); Alert is now sth-ui's Alert (variant light, red/yellow, close button named Dismiss). rg finds no fixed colour left in src/components or src/theme. Checks: web typecheck, lint, format, test:logic pass; Alert, PullRow, AgentStatus, ThreadBoard, Section, Settled, Board stories 30/30 in Chrome; CI on sk/sth-ui (70d4eca, dispatched) check + binaries green. Real behaviour: Storybook from the branch (6130) beside main (6140), board with a row open and the sidediff-failure state, alert dismiss clicked by its play test. Screenshots read, main left / branch right: ~/tmp/ralph/ssu-h5je/ssu-r6ha/*-compare.png (with-a-row-open and sidediff-fails at 1440/390, light/dark; alerts-compare.png). Look: light matches; dark rows and cards a shade lighter (sth-ui dark greys); dark-mode alerts are much stronger than today's faint tint, which is sth-ui's own Alert colour and left for Shane.

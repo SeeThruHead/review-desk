@@ -1,6 +1,6 @@
 ---
 id: ssu-63te
-status: open
+status: in_progress
 deps: [ssu-vulm, ssu-wy0c, ssu-h2zt, ssu-agqq, ssu-ny43]
 links: []
 created: 2026-11-07T07:32:46Z

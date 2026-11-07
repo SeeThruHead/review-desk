@@ -11,9 +11,9 @@ export type DeskHeaderProps = {
 const agentsText = (count: number): string => (count === 1 ? "1 agent working" : `${count} agents working`)
 
 export const DeskHeader = <M>(h: HtmlBuilder<M>, props: DeskHeaderProps): Html =>
-  h.header(
-    [],
-    [
+  ui.Box(h, {
+    component: "header",
+    children: [
       ui.Group(h, {
         justify: "space-between",
         align: "center",
@@ -42,4 +42,4 @@ export const DeskHeader = <M>(h: HtmlBuilder<M>, props: DeskHeaderProps): Html =
         ]
       })
     ]
-  )
+  })

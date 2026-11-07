@@ -1,6 +1,6 @@
 ---
 id: ssu-wy0c
-status: open
+status: in_progress
 deps: [ssu-dlu4, ssu-r6ha]
 links: []
 created: 2026-11-07T07:32:45Z

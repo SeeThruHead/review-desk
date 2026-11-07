@@ -1,6 +1,6 @@
 ---
 id: ssu-ny43
-status: in_progress
+status: closed
 deps: [ssu-dlu4]
 links: []
 created: 2026-11-07T07:32:45Z
@@ -23,3 +23,7 @@ AgentStatus uses sth-ui's Indicator or ThemeIcon, Alert uses sth-ui's Alert, Con
 **2026-11-07T08:01:02Z**
 
 Alert already moved to sth-ui's Alert in ssu-r6ha (70d4eca). Connecting already uses ui.Loader; Checks and Verdict already plain ui.Badge with no styles of their own.
+
+**2026-11-07T08:25:43Z**
+
+Proof (b77d1aa). Changes: AgentStatus is sth-ui's Indicator (inline, middle-start, size 8, processing pulse when working; colours green / colors.placeholder / colors.defaultBorder) round sth-ui Text, with role status and its label; RelationList is sth-ui's Group (role list, named) of Badges (role listitem); both have no stylex of their own. Alert moved in ssu-r6ha; Connecting already ui.Loader; Checks and Verdict already plain ui.Badge. Checks: typecheck, lint, format pass; AgentStatus, Relations, PullRow, PullCard, Connecting, Checks, Verdict stories 28/28 then 15/15 after the colour fix, in Chrome; CI on sk/sth-ui (b77d1aa, dispatched) check + binaries green. Real behaviour: the stories in Storybook from the branch (6130) beside main (6140). Screenshots read, main left / branch right: ~/tmp/ralph/ssu-h5je/ssu-ny43/status-compare.png and dots-compare.png (working, idle, no agent, relations; light and dark). Look: same, except 'No agent yet' is a faint solid dot instead of a dashed ring.

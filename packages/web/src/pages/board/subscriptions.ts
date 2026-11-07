@@ -1,4 +1,5 @@
-import { Duration, Effect, Schedule, Stream } from "effect"
+import { Duration, Effect, Option, Schedule, Stream } from "effect"
+import * as ScrollAreaView from "@seethruhead/sth-ui/core/components/ScrollArea/ScrollArea.ts"
 import * as Subscription from "foldkit/subscription"
 import { DeskClient, DeskOffline } from "./client.ts"
 import { Message } from "./message.ts"
@@ -19,6 +20,13 @@ export const boardMessages: Stream.Stream<Message, never, DeskClient> = boardOnc
   Stream.repeat(Schedule.spaced(Duration.seconds(3)))
 )
 
-export const subscriptions = Subscription.make<Model, Message, DeskClient>()((entry) => ({
+const board = Subscription.make<Model, Message, DeskClient>()((entry) => ({
   board: entry({}, { modelToDependencies: () => ({}), dependenciesToStream: () => boardMessages })
 }))
+
+const sidebar = Subscription.lift(ScrollAreaView.subscriptions)<Model, Message>({
+  read: (model) => Option.some(model.sidebar),
+  toParentMessage: (message) => Message.GotSidebarScroll({ message })
+})
+
+export const subscriptions = Subscription.aggregate(board, sidebar)

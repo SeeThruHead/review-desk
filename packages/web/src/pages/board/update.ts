@@ -1,4 +1,5 @@
-import type * as Command from "foldkit/command"
+import * as Command from "foldkit/command"
+import * as ScrollArea from "@seethruhead/sth-ui/core/components/ScrollArea/model.ts"
 import type { DeskClient } from "./client.ts"
 import { OpenInSidediff } from "./commands.ts"
 import { Message } from "./message.ts"
@@ -17,6 +18,16 @@ export const update = (model: Model, message: Message): Update =>
     OpenedInSidediff: () => ({ model: { ...model, notice: null } }),
     FailedToOpenInSidediff: ({ reason }) => ({ model: { ...model, notice: reason } }),
     DismissedNotice: () => ({ model: { ...model, notice: null } }),
+    GotSidebarScroll: ({ message: inner }) => {
+      const scrolled = ScrollArea.update(model.sidebar, inner)
+
+      return {
+        model: { ...model, sidebar: scrolled.model },
+        commands: scrolled.commands.map((command) =>
+          Command.mapMessage(command, (lifted) => Message.GotSidebarScroll({ message: lifted }))
+        )
+      }
+    },
     ToggledSettled: ({ key, open }) => ({
       model: { ...model, settledOpen: [...model.settledOpen.filter((other) => other !== key), ...(open ? [key] : [])] }
     }),

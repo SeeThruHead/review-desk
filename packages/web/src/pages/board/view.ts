@@ -8,6 +8,7 @@ import { PullCard } from "../../components/PullCard.ts"
 import { PullList } from "../../components/PullRow.ts"
 import { ReadyQueue, VerdictGroup } from "../../components/ReadyQueue.ts"
 import { Section } from "../../components/Section.ts"
+import type * as ScrollArea from "@seethruhead/sth-ui/core/components/ScrollArea/model.ts"
 import { ui } from "../../theme/ui.ts"
 import { Message } from "./message.ts"
 import { appTheme } from "../../theme/theme.ts"
@@ -44,16 +45,22 @@ const rows = (model: Model, h: HtmlBuilder<Message>, id: SectionName, cards: Rea
 
 const deskView = (model: Model, h: HtmlBuilder<Message>): Html => {
   const board = model.board
+  const sidebarScroll = {
+    model: model.sidebar,
+    toParentMessage: (message: ScrollArea.Message) => Message.GotSidebarScroll({ message })
+  }
 
   if (board === null)
     return DeskLayout(h, {
       header: DeskHeader(h, { desk: "", ready: 0, working: 0, polled: "Not checked yet" }),
       alerts: alerts(model, h),
       main: [Connecting(h)],
-      sidebar: ReadyQueue(h, { count: 0, children: [] })
+      sidebar: ReadyQueue(h, { count: 0, children: [] }),
+      sidebarScroll
     })
 
   return DeskLayout(h, {
+    sidebarScroll,
     header: DeskHeader(h, {
       desk: board.desk,
       ready: readyCount(board),

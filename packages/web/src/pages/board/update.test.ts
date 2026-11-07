@@ -12,6 +12,8 @@ import { Command, given, message, model, story } from "foldkit/story"
 import { OpenInSidediff } from "./commands.ts"
 import { Message } from "./message.ts"
 import { connecting, polledText, readyCount, readyGroups, sectionsOf, workingCount } from "./model.ts"
+import { HideAfterDelay, ScrollAreaCommandMessage } from "@seethruhead/sth-ui/core/components/ScrollArea/commands.ts"
+import * as ScrollArea from "@seethruhead/sth-ui/core/components/ScrollArea/model.ts"
 import { update } from "./update.ts"
 
 const live = { ...connecting, connection: "live" as const, board: busyBoard }
@@ -87,6 +89,20 @@ describe("showing a card's settled threads", () => {
       model((m) => expect(m.settledOpen).toEqual([lookCard.key, talkingCard.key])),
       message(Message.ToggledSettled({ key: lookCard.key, open: false })),
       model((m) => expect(m.settledOpen).toEqual([talkingCard.key])),
+      Command.expectNone()
+    )
+  })
+})
+
+describe("scrolling the sidebar", () => {
+  it("hands the sidebar's scroll events to sth-ui's ScrollArea and keeps what it returns", () => {
+    story(
+      update,
+      given(live),
+      message(Message.GotSidebarScroll({ message: ScrollArea.Message.EnteredRoot() })),
+      model((m) => expect(m.sidebar).toEqual(ScrollArea.update(live.sidebar, ScrollArea.Message.EnteredRoot()).model)),
+      message(Message.GotSidebarScroll({ message: ScrollArea.Message.LeftRoot() })),
+      Command.resolve(HideAfterDelay, ScrollAreaCommandMessage.Waited()),
       Command.expectNone()
     )
   })

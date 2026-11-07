@@ -2,6 +2,7 @@ import { Board, type Card, type Verdict } from "@review-desk/contract/Board.ts"
 import { PrKey } from "@review-desk/contract/Ids.ts"
 import { countIn, sectionOf } from "@review-desk/domain/Queue.ts"
 import { DateTime, Schema } from "effect"
+import * as ScrollArea from "@seethruhead/sth-ui/core/components/ScrollArea/model.ts"
 
 export const Connection = Schema.Literals(["connecting", "live", "lost"])
 
@@ -10,7 +11,8 @@ export const Model = Schema.Struct({
   board: Schema.NullOr(Board),
   notice: Schema.NullOr(Schema.String),
   expanded: Schema.Array(PrKey),
-  settledOpen: Schema.Array(PrKey)
+  settledOpen: Schema.Array(PrKey),
+  sidebar: ScrollArea.Model
 })
 export type Model = typeof Model.Type
 
@@ -19,7 +21,8 @@ export const connecting: Model = {
   board: null,
   notice: null,
   expanded: [],
-  settledOpen: []
+  settledOpen: [],
+  sidebar: ScrollArea.init({ id: "ready-sidebar" })
 }
 
 export type SectionName = "working" | "queue" | "history"

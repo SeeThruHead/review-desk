@@ -17,7 +17,9 @@ export const ForgesLive = Layer.effect(
     const [command, ...args] = config.github.tokenCommand
     const github =
       usesForge(config, "github") && command !== undefined
-        ? yield* shell.run(command, args).pipe(Effect.flatMap((token) => gitHubClient(config.github.api, token.trim())))
+        ? yield* shell
+            .run(command, args)
+            .pipe(Effect.flatMap((token) => gitHubClient(config.github.api, token.trim(), config.intakeLabel)))
         : null
     const gitea =
       usesForge(config, "gitea") && config.gitea !== null

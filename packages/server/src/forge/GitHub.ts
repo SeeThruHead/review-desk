@@ -4,6 +4,7 @@ import { Branch, ForgeId, type PullFacts } from "@review-desk/domain/Facts.ts"
 import { Duration, Effect, Schema } from "effect"
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
 import { type ForgeClient, ForgeError, type Post } from "./Forge.ts"
+import { searchesFor, uniqueByNumber } from "./GitHubSearch.ts"
 
 const Author = Schema.NullOr(Schema.Struct({ login: Schema.String }))
 const Nodes = <S extends Schema.Top>(item: S) => Schema.Struct({ nodes: Schema.Array(item) })
@@ -62,26 +63,35 @@ const PullNode = Schema.Struct({
 type PullNode = typeof PullNode.Type
 
 const Response = Schema.Struct({
-  data: Schema.Struct({ repository: Schema.NullOr(Schema.Struct({ pullRequests: Nodes(PullNode) })) })
+  data: Schema.Struct({
+    involved: Nodes(PullNode),
+    requested: Nodes(PullNode),
+    reviewed: Nodes(PullNode),
+    labelled: Nodes(PullNode),
+    merged: Nodes(PullNode)
+  })
 })
 
-const QUERY = `query($owner: String!, $name: String!) {
-  repository(owner: $owner, name: $name) {
-    pullRequests(first: 30, states: [OPEN, MERGED], orderBy: { field: UPDATED_AT, direction: DESC }) {
-      nodes {
-        number title body url state isDraft mergeable updatedAt headRefName baseRefName headRefOid
-        author { login }
-        labels(first: 20) { nodes { name } }
-        reviewRequests(first: 20) { nodes { requestedReviewer { ... on User { login } } } }
-        files(first: 100) { nodes { path } }
-        latest: commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
-        reviews(last: 50) { nodes { databaseId state body submittedAt url author { login } } }
-        comments(last: 50) { nodes { databaseId body createdAt url author { login } } }
-        reviewThreads(last: 50) { nodes { isResolved path line comments(first: 30) { nodes { databaseId body createdAt url author { login } } } } }
-      }
-    }
-  }
+const PULL_FIELDS = `fragment Pull on PullRequest {
+    number title body url state isDraft mergeable updatedAt headRefName baseRefName headRefOid
+    author { login }
+    labels(first: 20) { nodes { name } }
+    reviewRequests(first: 20) { nodes { requestedReviewer { ... on User { login } } } }
+    files(first: 100) { nodes { path } }
+    latest: commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+    reviews(last: 50) { nodes { databaseId state body submittedAt url author { login } } }
+    comments(last: 50) { nodes { databaseId body createdAt url author { login } } }
+    reviewThreads(last: 50) { nodes { isResolved path line comments(first: 30) { nodes { databaseId body createdAt url author { login } } } } }
 }`
+
+const QUERY = `query($involved: String!, $requested: String!, $reviewed: String!, $labelled: String!, $merged: String!) {
+  involved: search(query: $involved, type: ISSUE, first: 30) { nodes { ...Pull } }
+  requested: search(query: $requested, type: ISSUE, first: 30) { nodes { ...Pull } }
+  reviewed: search(query: $reviewed, type: ISSUE, first: 30) { nodes { ...Pull } }
+  labelled: search(query: $labelled, type: ISSUE, first: 30) { nodes { ...Pull } }
+  merged: search(query: $merged, type: ISSUE, first: 10) { nodes { ...Pull } }
+}
+${PULL_FIELDS}`
 
 const loginOf = (author: typeof Author.Type): Login => Login.make(author?.login.replace(/\[bot\]$/, "") ?? "ghost")
 
@@ -179,7 +189,7 @@ const requestFor = (pull: PullFacts, post: Post) => {
   )
 }
 
-export const gitHubClient = Effect.fnUntraced(function* (api: string, token: string) {
+export const gitHubClient = Effect.fnUntraced(function* (api: string, token: string, intakeLabel: string) {
   const http = (yield* HttpClient.HttpClient).pipe(
     HttpClient.mapRequest((request) =>
       request.pipe(
@@ -194,16 +204,23 @@ export const gitHubClient = Effect.fnUntraced(function* (api: string, token: str
 
   const pulls = Effect.fn("GitHub.pulls")(function* (repo: RepoSlug) {
     yield* Effect.annotateCurrentSpan("repo", repo)
-    const [owner, name] = repo.split("/")
     const response = yield* HttpClientRequest.post("/graphql").pipe(
-      HttpClientRequest.bodyJsonUnsafe({ query: QUERY, variables: { owner, name } }),
+      HttpClientRequest.bodyJsonUnsafe({ query: QUERY, variables: searchesFor(repo, intakeLabel) }),
       http.execute,
       Effect.flatMap(HttpClientResponse.schemaBodyJson(Response)),
       Effect.timeout(Duration.seconds(30)),
       Effect.mapError(failed)
     )
 
-    return (response.data.repository?.pullRequests.nodes ?? []).map((node) => factsOf(repo, node))
+    const found = response.data
+
+    return uniqueByNumber([
+      ...found.involved.nodes,
+      ...found.requested.nodes,
+      ...found.reviewed.nodes,
+      ...found.labelled.nodes,
+      ...found.merged.nodes
+    ]).map((node) => factsOf(repo, node))
   })
 
   const post = Effect.fn("GitHub.post")(function* (pull: PullFacts, input: Post) {

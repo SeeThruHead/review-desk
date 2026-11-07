@@ -64,7 +64,7 @@ const RunJson = Schema.Struct({
   display_title: Schema.String,
   html_url: Schema.String,
   status: Schema.String,
-  conclusion: Schema.NullOr(Schema.String)
+  conclusion: Schema.optionalKey(Schema.NullOr(Schema.String))
 })
 
 const RunsJson = Schema.Struct({ workflow_runs: Schema.NullOr(Schema.Array(RunJson)) })
@@ -86,7 +86,7 @@ export const runOf = (run: typeof RunJson.Type): Run => ({
   title: Text.make(run.display_title),
   url: Url.make(run.html_url),
   done: run.status === "completed",
-  outcome: outcomeOf(run.conclusion)
+  outcome: outcomeOf(run.conclusion ?? null)
 })
 
 const loginOf = (user: typeof User.Type): Login => Login.make(user?.login ?? "ghost")

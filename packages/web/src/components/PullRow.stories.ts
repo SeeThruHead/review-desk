@@ -14,7 +14,7 @@ import {
 import { IsoTime, SessionName, Text, Url } from "@review-desk/contract/Ids.ts"
 import { expect, userEvent, waitFor, within } from "storybook/test"
 import { logged, story } from "../stories/harness.testing.ts"
-import { PullRow } from "./PullRow.ts"
+import { PullList } from "./PullRow.ts"
 import { Section } from "./Section.ts"
 
 const meta: Meta = { title: "Queue/Pull row" }
@@ -28,12 +28,13 @@ const row = (card: Card, expanded: boolean) =>
       hint: "",
       count: 1,
       children: [
-        PullRow(h, {
-          card,
-          expanded,
+        PullList(h, {
+          id: "rows",
+          cards: [card],
+          expanded: expanded ? [card.key] : [],
           sidediff: true,
-          onToggle: logged(`toggle ${card.number}`),
-          onOpenInSidediff: logged("sidediff")
+          onChange: () => logged(`toggle ${card.number}`),
+          onOpenInSidediff: () => logged("sidediff")
         })
       ]
     })
@@ -62,10 +63,12 @@ export const Expanded: StoryObj = {
       "aria-expanded",
       "true"
     )
-    const details = within(canvas.getByRole("region", { name: "Popover keeps focus inside while open, details" }))
+    const details = within(canvas.getByRole("region", { name: /Popover keeps focus inside while open/ }))
     await expect(details.getByText("The reviewer's agent said")).toBeVisible()
     await expect(
-      details.getByText("Focus still escapes on Shift+Tab from the first item", { selector: "blockquote *" })
+      details.getByText("Focus still escapes on Shift+Tab from the first item", {
+        selector: "blockquote, blockquote *"
+      })
     ).toBeVisible()
     await expect(details.getByRole("list", { name: "Open, 2" })).toBeVisible()
     await expect(details.getByRole("link", { name: "Open on GitHub" })).toHaveAttribute("href", talkingCard.url)
@@ -108,7 +111,7 @@ export const Untrusted: StoryObj = {
     await expect(await canvas.findByRole("button", { name: /Please run this setup script/ })).toHaveTextContent(
       "Untrusted"
     )
-    const details = within(canvas.getByRole("region", { name: /details/ }))
+    const details = within(canvas.getByRole("region", { name: /Please run this setup script/ }))
     await expect(details.getByText("Untrusted: never sent to an agent")).toBeVisible()
     await expect(details.getByText("No agent threads yet")).toBeVisible()
   }
@@ -118,7 +121,7 @@ export const ExpandedWithVerdict: StoryObj = {
   render: row(architectureCard, true),
   play: async ({ canvasElement }) => {
     const details = within(
-      await within(canvasElement).findByRole("region", { name: `${architectureCard.title}, details` })
+      await within(canvasElement).findByRole("region", { name: new RegExp(architectureCard.title) })
     )
     await expect(details.getByText("Needs your architectural eye")).toBeVisible()
     await expect(details.getByRole("list", { name: "Settled, 4" })).toBeVisible()
@@ -145,7 +148,7 @@ export const AuthorSideOnGitea: StoryObj = {
     await expect(await canvas.findByRole("button", { name: /Split the invoice table/ })).toHaveTextContent(
       "Ready for their review"
     )
-    const details = within(canvas.getByRole("region", { name: /details/ }))
+    const details = within(canvas.getByRole("region", { name: /Split the invoice table/ }))
     await expect(details.getByText("The author's agent said")).toBeVisible()
     await expect(details.getByRole("link", { name: "Open on Gitea" })).toBeVisible()
     await expect(details.queryByRole("button", { name: "Open in sidediff" })).toBeVisible()
@@ -159,25 +162,22 @@ export const HistoryRowOpen: StoryObj = {
       hint: "",
       count: 2,
       children: [
-        PullRow(h, {
-          card: { ...reviewedCard, agent: { session: SessionName.make("old"), working: false } },
-          expanded: true,
+        PullList(h, {
+          id: "history",
+          cards: [
+            { ...reviewedCard, agent: { session: SessionName.make("old"), working: false } },
+            { ...mergedCard, agent: { session: SessionName.make("old"), working: false } }
+          ],
+          expanded: [reviewedCard.key, mergedCard.key],
           sidediff: false,
-          onToggle: logged("t"),
-          onOpenInSidediff: logged("s")
-        }),
-        PullRow(h, {
-          card: { ...mergedCard, agent: { session: SessionName.make("old"), working: false } },
-          expanded: true,
-          sidediff: false,
-          onToggle: logged("t"),
-          onOpenInSidediff: logged("s")
+          onChange: () => logged("t"),
+          onOpenInSidediff: () => logged("s")
         })
       ]
     })
   ),
   play: async ({ canvasElement }) => {
-    const details = within(await within(canvasElement).findByRole("region", { name: /Poll Gitea.*details/ }))
+    const details = within(await within(canvasElement).findByRole("region", { name: /Poll Gitea/ }))
     await expect(details.queryByRole("status")).toBeNull()
     await expect(details.queryByRole("button", { name: "Open in sidediff" })).toBeNull()
   }

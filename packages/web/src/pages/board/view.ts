@@ -5,7 +5,7 @@ import { Connecting } from "../../components/Connecting.ts"
 import { DeskHeader } from "../../components/DeskHeader.ts"
 import { DeskLayout } from "../../components/DeskLayout.ts"
 import { PullCard } from "../../components/PullCard.ts"
-import { PullRow } from "../../components/PullRow.ts"
+import { PullList } from "../../components/PullRow.ts"
 import { ReadyQueue, VerdictGroup } from "../../components/ReadyQueue.ts"
 import { Section } from "../../components/Section.ts"
 import { ui } from "../../theme/ui.ts"
@@ -28,14 +28,19 @@ const alerts = (model: Model, h: HtmlBuilder<Message>): ReadonlyArray<Html> => [
     : [Alert(h, { tone: "error", text: model.notice, onDismiss: Message.DismissedNotice() })])
 ]
 
-const row = (model: Model, h: HtmlBuilder<Message>, card: Card, sidediff: boolean): Html =>
-  PullRow(h, {
-    card,
-    expanded: model.expanded.includes(card.key),
-    sidediff,
-    onToggle: Message.ToggledPull({ key: card.key }),
-    onOpenInSidediff: Message.ClickedOpenInSidediff({ key: card.key })
-  })
+const rows = (model: Model, h: HtmlBuilder<Message>, id: SectionName, cards: ReadonlyArray<Card>, sidediff: boolean) =>
+  cards.length === 0
+    ? []
+    : [
+        PullList(h, {
+          id,
+          cards,
+          expanded: model.expanded,
+          sidediff,
+          onChange: (shown, open) => Message.ChangedOpenPulls({ shown, open }),
+          onOpenInSidediff: (key) => Message.ClickedOpenInSidediff({ key })
+        })
+      ]
 
 const deskView = (model: Model, h: HtmlBuilder<Message>): Html => {
   const board = model.board
@@ -61,7 +66,7 @@ const deskView = (model: Model, h: HtmlBuilder<Message>): Html => {
         title: sectionText[section.section].title,
         hint: sectionText[section.section].hint,
         count: section.cards.length,
-        children: section.cards.map((card) => row(model, h, card, board.sidediff))
+        children: rows(model, h, section.section, section.cards, board.sidediff)
       })
     ),
     sidebar: ReadyQueue(h, {

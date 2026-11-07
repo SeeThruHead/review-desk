@@ -58,17 +58,24 @@ export const ExpandingARow: StoryObj = {
     const toggle = await page.findByRole("button", { name: /Popover keeps focus inside while open/ })
     await userEvent.click(toggle)
     await waitFor(() => expect(toggle).toHaveAttribute("aria-expanded", "true"))
-    const details = within(page.getByRole("region", { name: "Popover keeps focus inside while open, details" }))
+    const details = within(await page.findByRole("region", { name: /Popover keeps focus inside while open/ }))
     await expect(details.getByRole("list", { name: "Left for you, 1" })).toBeVisible()
     await userEvent.click(toggle)
-    await waitFor(() => expect(page.queryByRole("region", { name: /Popover keeps focus.*details/ })).toBeNull())
+    await waitFor(() =>
+      expect(page.queryByRole("region", { name: /Popover keeps focus inside while open/ })).toBeNull()
+    )
+    toggle.focus()
+    await userEvent.keyboard("{Enter}")
+    await waitFor(() => expect(toggle).toHaveAttribute("aria-expanded", "true"))
+    await userEvent.keyboard(" ")
+    await waitFor(() => expect(toggle).toHaveAttribute("aria-expanded", "false"))
   }
 }
 
 export const WithARowOpen: StoryObj = {
   render: renderPage({ watchBoard: boardStream(busyBoard), openInSidediff: opens }, { expanded: [talkingCard.key] }),
   play: async ({ canvasElement }) => {
-    const details = within(await within(canvasElement).findByRole("region", { name: `${talkingCard.title}, details` }))
+    const details = within(await within(canvasElement).findByRole("region", { name: new RegExp(talkingCard.title) }))
     await expect(details.getByRole("list", { name: "Open, 2" })).toBeVisible()
   }
 }

@@ -1,5 +1,6 @@
 import { Board } from "@review-desk/contract/Board.ts"
 import { PrKey, Text } from "@review-desk/contract/Ids.ts"
+import { Schema } from "effect"
 import { defineMessageUnion } from "foldkit/message"
 
 export const Message = defineMessageUnion({
@@ -9,6 +10,6 @@ export const Message = defineMessageUnion({
   OpenedInSidediff: {},
   FailedToOpenInSidediff: { reason: Text },
   DismissedNotice: {},
-  ToggledPull: { key: PrKey }
+  ChangedOpenPulls: { shown: Schema.Array(PrKey), open: Schema.Array(PrKey) }
 })
 export type Message = typeof Message.Type

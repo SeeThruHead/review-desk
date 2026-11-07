@@ -17,12 +17,7 @@ export const update = (model: Model, message: Message): Update =>
     OpenedInSidediff: () => ({ model: { ...model, notice: null } }),
     FailedToOpenInSidediff: ({ reason }) => ({ model: { ...model, notice: reason } }),
     DismissedNotice: () => ({ model: { ...model, notice: null } }),
-    ToggledPull: ({ key }) => ({
-      model: {
-        ...model,
-        expanded: model.expanded.includes(key)
-          ? model.expanded.filter((open) => open !== key)
-          : [...model.expanded, key]
-      }
+    ChangedOpenPulls: ({ shown, open }) => ({
+      model: { ...model, expanded: [...model.expanded.filter((key) => !shown.includes(key)), ...open] }
     })
   })

@@ -1,5 +1,12 @@
 import { describe, expect, it } from "@effect/vitest"
-import { busyBoard, lookCard, quietBoard, reviewingCard, talkingCard } from "@review-desk/contract/Sample.testing.ts"
+import {
+  busyBoard,
+  lookCard,
+  mergedCard,
+  quietBoard,
+  reviewingCard,
+  talkingCard
+} from "@review-desk/contract/Sample.testing.ts"
 import { Text } from "@review-desk/contract/Ids.ts"
 import { Command, given, message, model, story } from "foldkit/story"
 import { OpenInSidediff } from "./commands.ts"
@@ -59,12 +66,12 @@ describe("opening a row", () => {
     story(
       update,
       given(live),
-      message(Message.ToggledPull({ key: talkingCard.key })),
+      message(Message.ChangedOpenPulls({ shown: [talkingCard.key, mergedCard.key], open: [talkingCard.key] })),
       model((m) => expect(m.expanded).toEqual([talkingCard.key])),
-      message(Message.ToggledPull({ key: reviewingCard.key })),
+      message(Message.ChangedOpenPulls({ shown: [reviewingCard.key], open: [reviewingCard.key] })),
       model((m) => expect(m.expanded).toEqual([talkingCard.key, reviewingCard.key])),
-      message(Message.ToggledPull({ key: talkingCard.key })),
-      model((m) => expect(m.expanded).toEqual([reviewingCard.key])),
+      message(Message.ChangedOpenPulls({ shown: [talkingCard.key, mergedCard.key], open: [mergedCard.key] })),
+      model((m) => expect(m.expanded).toEqual([reviewingCard.key, mergedCard.key])),
       Command.expectNone()
     )
   })

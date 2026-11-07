@@ -2,6 +2,8 @@ import * as stylex from "@stylexjs/stylex"
 import type { Card, Stage } from "@review-desk/contract/Board.ts"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { stylexClass } from "@seethruhead/sth-ui/core/styles/stylexClass.ts"
+import { colors } from "@seethruhead/sth-ui/core/theme/tokens.stylex.ts"
+import { palette } from "@seethruhead/sth-ui/core/theme/palette.stylex.ts"
 import { ui } from "../theme/ui.ts"
 import { AgentStatus } from "./AgentStatus.ts"
 import { ChecksBadge } from "./Checks.ts"
@@ -21,7 +23,7 @@ const styles = stylex.create({
   item: {
     borderTopWidth: { default: "1px", ":first-child": 0 },
     borderTopStyle: "solid",
-    borderTopColor: "light-dark(#e9ecef, #2c2e33)"
+    borderTopColor: colors.defaultBorder
   },
   toggle: {
     appearance: "none",
@@ -42,17 +44,17 @@ const styles = stylex.create({
     gap: "12px",
     paddingBlock: "10px",
     paddingInline: "14px",
-    backgroundColor: { default: "transparent", ":hover": "light-dark(#f8f9fa, #25262b)" },
+    backgroundColor: { default: "transparent", ":hover": colors.defaultHover },
     outlineOffset: "-2px"
   },
-  icon: { textAlign: "center", fontSize: "13px", color: "light-dark(#868e96, #909296)" },
-  working: { color: "light-dark(#2f9e44, #51cf66)" },
-  done: { color: "light-dark(#1c7ed6, #4dabf7)" },
+  icon: { textAlign: "center", fontSize: "13px", color: colors.dimmed },
+  working: { color: `light-dark(${palette.green8}, ${palette.green4})` },
+  done: { color: `light-dark(${palette.blue6}, ${palette.blue4})` },
   titleCell: { minWidth: 0, display: "flex", flexDirection: "column", gap: "2px" },
   title: { fontWeight: 600, fontSize: "14px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   meta: {
     fontSize: "12px",
-    color: "light-dark(#868e96, #909296)",
+    color: colors.dimmed,
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap"
@@ -66,7 +68,7 @@ const styles = stylex.create({
   },
   chevron: {
     fontSize: "12px",
-    color: "light-dark(#868e96, #909296)",
+    color: colors.dimmed,
     transitionProperty: "transform",
     transitionDuration: "120ms"
   },
@@ -75,14 +77,14 @@ const styles = stylex.create({
     paddingInline: { default: "54px 14px", "@media (max-width: 700px)": "14px" },
     paddingBottom: "16px",
     paddingTop: "4px",
-    backgroundColor: "light-dark(#f8f9fa, #1f2023)"
+    backgroundColor: colors.defaultHover
   },
   quote: {
     margin: 0,
     paddingInlineStart: "10px",
     borderInlineStartWidth: "3px",
     borderInlineStartStyle: "solid",
-    borderInlineStartColor: "light-dark(#ced4da, #495057)"
+    borderInlineStartColor: colors.defaultBorder
   }
 })
 

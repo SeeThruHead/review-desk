@@ -2,6 +2,8 @@ import * as stylex from "@stylexjs/stylex"
 import type { Agent } from "@review-desk/contract/Board.ts"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { stylexClass } from "@seethruhead/sth-ui/core/styles/stylexClass.ts"
+import { colors } from "@seethruhead/sth-ui/core/theme/tokens.stylex.ts"
+import { palette } from "@seethruhead/sth-ui/core/theme/palette.stylex.ts"
 import { ui } from "../theme/ui.ts"
 
 const pulse = stylex.keyframes({ "0%, 100%": { opacity: 1 }, "50%": { opacity: 0.35 } })
@@ -10,17 +12,17 @@ const styles = stylex.create({
   row: { display: "inline-flex", alignItems: "center", gap: "8px" },
   dot: { width: "8px", height: "8px", borderRadius: "50%", flexShrink: 0 },
   working: {
-    backgroundColor: "light-dark(#2f9e44, #51cf66)",
+    backgroundColor: `light-dark(${palette.green8}, ${palette.green4})`,
     animationName: pulse,
     animationDuration: "1.4s",
     animationIterationCount: "infinite"
   },
-  idle: { backgroundColor: "light-dark(#adb5bd, #5c5f66)" },
+  idle: { backgroundColor: colors.placeholder },
   none: {
     backgroundColor: "transparent",
     borderWidth: "1px",
     borderStyle: "dashed",
-    borderColor: "light-dark(#adb5bd, #5c5f66)"
+    borderColor: colors.placeholder
   }
 })
 

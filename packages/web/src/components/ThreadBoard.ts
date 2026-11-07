@@ -2,6 +2,7 @@ import * as stylex from "@stylexjs/stylex"
 import type { Outcome, ThreadStatus, ThreadView } from "@review-desk/contract/Board.ts"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { stylexClass } from "@seethruhead/sth-ui/core/styles/stylexClass.ts"
+import { colors } from "@seethruhead/sth-ui/core/theme/tokens.stylex.ts"
 import { ui } from "../theme/ui.ts"
 
 const styles = stylex.create({
@@ -11,10 +12,10 @@ const styles = stylex.create({
   item: {
     borderWidth: "1px",
     borderStyle: "solid",
-    borderColor: "light-dark(#dee2e6, #373a40)",
+    borderColor: colors.defaultBorder,
     borderRadius: "6px",
     padding: "8px",
-    backgroundColor: "light-dark(#fff, #25262b)",
+    backgroundColor: colors.default,
     display: "flex",
     flexDirection: "column",
     gap: "4px"

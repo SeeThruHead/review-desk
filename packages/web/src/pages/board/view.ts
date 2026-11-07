@@ -10,6 +10,7 @@ import { ReadyQueue, VerdictGroup } from "../../components/ReadyQueue.ts"
 import { Section } from "../../components/Section.ts"
 import { ui } from "../../theme/ui.ts"
 import { Message } from "./message.ts"
+import { appTheme } from "../../theme/theme.ts"
 import { type Model, type SectionName, polledText, readyCount, readyGroups, sectionsOf, workingCount } from "./model.ts"
 
 const sectionText: { readonly [S in SectionName]: { readonly title: string; readonly hint: string } } = {
@@ -82,4 +83,4 @@ const deskView = (model: Model, h: HtmlBuilder<Message>): Html => {
 }
 
 export const view = (model: Model, h: HtmlBuilder<Message>): Html =>
-  ui.ThemeProvider(h, { colorScheme: "auto", children: [deskView(model, h)] })
+  ui.ThemeProvider(h, { ...appTheme, colorScheme: "auto", children: [deskView(model, h)] })

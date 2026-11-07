@@ -2,6 +2,7 @@ import { Predicate, Schema } from "effect"
 import { Runtime } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { defineMessageUnion } from "foldkit/message"
+import { appTheme } from "../theme/theme.ts"
 import { ui } from "../theme/ui.ts"
 
 const Model = Schema.Struct({ events: Schema.Array(Schema.String) })
@@ -44,6 +45,7 @@ export const story =
           update: (model: Model, message: StoryMessage) => ({ model: { events: [...model.events, message.event] } }),
           view: (model: Model, h: HtmlBuilder<StoryMessage>) =>
             ui.ThemeProvider(h, {
+              ...appTheme,
               colorScheme: schemeOf(context.globals),
               children: [
                 h.div([h.Style(options.padded === false ? {} : stage)], [view(h)]),

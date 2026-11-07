@@ -1,6 +1,6 @@
 ---
 id: ssu-dlu4
-status: open
+status: closed
 deps: []
 links: []
 created: 2026-11-07T07:32:45Z
@@ -21,3 +21,7 @@ The web package installs sth-ui from the Gitea registry, not a sibling checkout,
 **2026-11-07T07:33:11Z**
 
 Mostly done on main before this epic: e3d58f6 installs @seethruhead/sth-ui@0.1.0 from the Gitea registry (bunfig.toml scope @seethruhead), drops the sibling checkout and CI's sth-ui clone; CI green (check + binaries); PullRow and Board stories passed in Chrome (18 tests); live page screenshot ~/tmp/investigations/review-desk/shots/live-sth-ui-0.1.0.png. Left for this ticket: phone width and dark screenshots of the board, then close.
+
+**2026-11-07T07:39:20Z**
+
+Proof. Checks: web typecheck, lint, format:check, test:logic (6) pass in the worktree; Board.stories.ts 8/8 in Chrome; CI on sk/sth-ui (3482a40, dispatched) check + binaries green, full component suite and coverage gates included. Real behaviour: Storybook from the worktree, Pages/Board Busy and Quiet rendered and driven by the play tests; the live desk (main, same web code) serves the board with sth-ui (~/tmp/investigations/review-desk/shots/live-sth-ui-0.1.0.png). Screenshots read: ~/tmp/ralph/ssu-h5je/ssu-dlu4/busy-{1440,390}-{light,dark}.png, quiet-1440-light.png; branch = main for web, so they are the same as main. Seen once: Storybook's first cold load showed a StyleX 'Invalid empty selector' overlay (dev only, gone on reload); watch for it in the theme ticket.

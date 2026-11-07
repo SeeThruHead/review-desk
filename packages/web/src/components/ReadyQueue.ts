@@ -32,7 +32,11 @@ export const ReadyQueue = <M>(
             ]
           }),
           props.count === 0
-            ? ui.Text(h, { c: "dimmed", children: ["Nothing needs you right now. The agents are on it."] })
+            ? ui.EmptyState(h, {
+                size: "sm",
+                align: "left",
+                description: "Nothing needs you right now. The agents are on it."
+              })
             : ui.Stack(h, { gap: "lg", children: props.children })
         ]
       })

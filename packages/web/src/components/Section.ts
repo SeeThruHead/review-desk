@@ -9,9 +9,10 @@ export type SectionProps = {
 }
 
 export const Section = <M>(h: HtmlBuilder<M>, props: SectionProps): Html =>
-  h.section(
-    [h.AriaLabel(props.title)],
-    [
+  ui.Box(h, {
+    component: "section",
+    attributes: { root: { "aria-label": props.title } },
+    children: [
       ui.Stack(h, {
         gap: "xs",
         children: [
@@ -32,9 +33,9 @@ export const Section = <M>(h: HtmlBuilder<M>, props: SectionProps): Html =>
             ]
           }),
           props.children.length === 0
-            ? ui.Text(h, { size: "sm", c: "dimmed", fs: "italic", children: ["Nothing here"] })
+            ? ui.EmptyState(h, { size: "xs", align: "left", description: "Nothing here" })
             : ui.Box(h, { children: props.children })
         ]
       })
     ]
-  )
+  })

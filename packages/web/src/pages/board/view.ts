@@ -78,7 +78,9 @@ const deskView = (model: Model, h: HtmlBuilder<Message>): Html => {
             PullCard(h, {
               card,
               sidediff: board.sidediff,
-              onOpenInSidediff: Message.ClickedOpenInSidediff({ key: card.key })
+              onOpenInSidediff: Message.ClickedOpenInSidediff({ key: card.key }),
+              settledOpen: model.settledOpen.includes(card.key),
+              onSettledChange: (open) => Message.ToggledSettled({ key: card.key, open })
             })
           )
         })

@@ -22,7 +22,15 @@ const card = (value: Card, sidediff = true) =>
   story((h) =>
     h.div(
       [h.Style({ maxWidth: "420px" })],
-      [PullCard(h, { card: value, sidediff, onOpenInSidediff: logged(`sidediff ${value.key}`) })]
+      [
+        PullCard(h, {
+          card: value,
+          sidediff,
+          onOpenInSidediff: logged(`sidediff ${value.key}`),
+          settledOpen: false,
+          onSettledChange: () => logged("settled")
+        })
+      ]
     )
   )
 

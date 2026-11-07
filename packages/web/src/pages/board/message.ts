@@ -10,6 +10,7 @@ export const Message = defineMessageUnion({
   OpenedInSidediff: {},
   FailedToOpenInSidediff: { reason: Text },
   DismissedNotice: {},
-  ChangedOpenPulls: { shown: Schema.Array(PrKey), open: Schema.Array(PrKey) }
+  ChangedOpenPulls: { shown: Schema.Array(PrKey), open: Schema.Array(PrKey) },
+  ToggledSettled: { key: PrKey, open: Schema.Boolean }
 })
 export type Message = typeof Message.Type

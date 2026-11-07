@@ -12,6 +12,8 @@ export type PullCardProps<M> = {
   readonly card: Card
   readonly sidediff: boolean
   readonly onOpenInSidediff: M
+  readonly settledOpen: boolean
+  readonly onSettledChange: (open: boolean) => M
 }
 
 const forgeName = { github: "GitHub", gitea: "Gitea" } as const
@@ -116,7 +118,16 @@ export const PullCard = <M>(h: HtmlBuilder<M>, props: PullCardProps<M>): Html =>
           ...triageParts(h, card),
           ...progressParts(h, card),
           ...(showsAgent(card) ? [AgentStatus(h, { agent: card.agent })] : []),
-          ...(card.settled.length === 0 ? [] : [SettledList(h, { settled: card.settled })]),
+          ...(card.settled.length === 0
+            ? []
+            : [
+                SettledList(h, {
+                  id: `settled-${card.key.replace(/[^A-Za-z0-9]+/g, "-")}`,
+                  settled: card.settled,
+                  open: props.settledOpen,
+                  onChange: props.onSettledChange
+                })
+              ]),
           ...(card.relations.length === 0 ? [] : [RelationList(h, { relations: card.relations })]),
           Actions(h, props)
         ]

@@ -9,11 +9,18 @@ export const Model = Schema.Struct({
   connection: Connection,
   board: Schema.NullOr(Board),
   notice: Schema.NullOr(Schema.String),
-  expanded: Schema.Array(PrKey)
+  expanded: Schema.Array(PrKey),
+  settledOpen: Schema.Array(PrKey)
 })
 export type Model = typeof Model.Type
 
-export const connecting: Model = { connection: "connecting", board: null, notice: null, expanded: [] }
+export const connecting: Model = {
+  connection: "connecting",
+  board: null,
+  notice: null,
+  expanded: [],
+  settledOpen: []
+}
 
 export type SectionName = "working" | "queue" | "history"
 

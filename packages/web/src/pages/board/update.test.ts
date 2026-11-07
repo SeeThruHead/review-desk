@@ -77,6 +77,21 @@ describe("opening a row", () => {
   })
 })
 
+describe("showing a card's settled threads", () => {
+  it("keeps each card's settled threads open or closed on its own", () => {
+    story(
+      update,
+      given(live),
+      message(Message.ToggledSettled({ key: lookCard.key, open: true })),
+      message(Message.ToggledSettled({ key: talkingCard.key, open: true })),
+      model((m) => expect(m.settledOpen).toEqual([lookCard.key, talkingCard.key])),
+      message(Message.ToggledSettled({ key: lookCard.key, open: false })),
+      model((m) => expect(m.settledOpen).toEqual([talkingCard.key])),
+      Command.expectNone()
+    )
+  })
+})
+
 describe("what goes where on the board", () => {
   it("groups the ready queue by verdict in the desk's order and puts every other card in its lane", () => {
     const groups = readyGroups(busyBoard)

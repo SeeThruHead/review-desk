@@ -16,15 +16,39 @@ export const Grouped: StoryObj = {
       children: [
         VerdictGroup(h, {
           verdict: "architecture",
-          children: [PullCard(h, { card: architectureCard, sidediff: true, onOpenInSidediff: logged("a") })]
+          children: [
+            PullCard(h, {
+              card: architectureCard,
+              sidediff: true,
+              onOpenInSidediff: logged("a"),
+              settledOpen: false,
+              onSettledChange: () => logged("settled")
+            })
+          ]
         }),
         VerdictGroup(h, {
           verdict: "look",
-          children: [PullCard(h, { card: lookCard, sidediff: true, onOpenInSidediff: logged("l") })]
+          children: [
+            PullCard(h, {
+              card: lookCard,
+              sidediff: true,
+              onOpenInSidediff: logged("l"),
+              settledOpen: false,
+              onSettledChange: () => logged("settled")
+            })
+          ]
         }),
         VerdictGroup(h, {
           verdict: "skim",
-          children: [PullCard(h, { card: skimCard, sidediff: true, onOpenInSidediff: logged("s") })]
+          children: [
+            PullCard(h, {
+              card: skimCard,
+              sidediff: true,
+              onOpenInSidediff: logged("s"),
+              settledOpen: false,
+              onSettledChange: () => logged("settled")
+            })
+          ]
         })
       ]
     })

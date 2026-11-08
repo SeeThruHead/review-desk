@@ -1,6 +1,8 @@
 import { SessionName } from "@review-desk/contract/Ids.ts"
 import { Context, Effect, Layer, Option, Schema } from "effect"
+import { DeskConfig } from "../config/DeskConfig.ts"
 import { Shell } from "../platform/Shell.ts"
+import { type AgentTarget, type Location, locateScript, parseLocations } from "./Remote.ts"
 
 const HerdrAgent = Schema.Struct({
   agent: Schema.String,
@@ -14,12 +16,23 @@ const AgentList = Schema.Struct({ result: Schema.Struct({ agents: Schema.Array(H
 
 export type LiveAgent = {
   readonly name: SessionName
+  readonly machine: string | null
   readonly pane: string
   readonly cwd: string
   readonly working: boolean
   readonly branch: Option.Option<string>
   readonly remote: Option.Option<string>
 }
+
+const shape = (agent: typeof HerdrAgent.Type, machine: string | null, where: Location): LiveAgent => ({
+  name: SessionName.make(agent.name ?? agent.pane_id),
+  machine,
+  pane: agent.pane_id,
+  cwd: agent.cwd,
+  working: agent.agent_status === "working",
+  branch: where.branch,
+  remote: where.remote
+})
 
 export class AgentsUnavailable extends Schema.TaggedError<AgentsUnavailable, { readonly brand: unique symbol }>()(
   "AgentsUnavailable",
@@ -46,7 +59,7 @@ export class Agents extends Context.Service<
   Agents,
   {
     readonly list: Effect.Effect<ReadonlyArray<LiveAgent>, AgentsUnavailable>
-    readonly prompt: (agent: string, text: string) => Effect.Effect<void, PromptFailed>
+    readonly prompt: (target: AgentTarget, text: string) => Effect.Effect<void, PromptFailed>
   }
 >()("review-desk/server/Agents") {
   static readonly layer = Layer.effect(
@@ -54,42 +67,65 @@ export class Agents extends Context.Service<
     Effect.gen(function* () {
       const shell = yield* Shell
 
+      const config = yield* DeskConfig
+
       const git = (cwd: string, args: ReadonlyArray<string>) =>
         shell.run("git", ["-C", cwd, ...args]).pipe(
           Effect.map((out) => out.trim()),
           Effect.option
         )
 
-      const locate = Effect.fnUntraced(function* (agent: typeof HerdrAgent.Type) {
+      const decodeList = Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(AgentList)))
+
+      const locateHere = Effect.fnUntraced(function* (agent: typeof HerdrAgent.Type) {
         const [branch, remote] = yield* Effect.all(
           [git(agent.cwd, ["rev-parse", "--abbrev-ref", "HEAD"]), git(agent.cwd, ["remote", "get-url", "origin"])],
-          {
-            concurrency: 2
-          }
+          { concurrency: 2 }
         )
 
-        return {
-          name: SessionName.make(agent.name ?? agent.pane_id),
-          pane: agent.pane_id,
-          cwd: agent.cwd,
-          working: agent.agent_status === "working",
-          branch,
-          remote
-        }
+        return shape(agent, null, { branch, remote })
       })
 
-      const list = shell.run("herdr", ["agent", "list"]).pipe(
-        Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(AgentList))),
-        Effect.flatMap(({ result }) => Effect.forEach(result.agents, locate, { concurrency: 4 })),
-        Effect.mapError((error) => new AgentsUnavailable({ reason: error.message })),
+      const here = shell.run("herdr", ["agent", "list"]).pipe(
+        decodeList,
+        Effect.flatMap(({ result }) => Effect.forEach(result.agents, locateHere, { concurrency: 4 }))
+      )
+
+      const nowhere: Location = { branch: Option.none(), remote: Option.none() }
+
+      const there = Effect.fnUntraced(function* (machine: { readonly label: string; readonly seat: string }) {
+        const { result } = yield* shell.run("herdr", ["--machine", machine.label, "agent", "list"]).pipe(decodeList)
+        const cwds = [...new Set(result.agents.map((agent) => agent.cwd))]
+        const found = yield* shell.run("sth-seat", ["run", machine.seat, "-n", "--", locateScript(cwds)])
+        const where = parseLocations(found)
+
+        return result.agents.map((agent) => shape(agent, machine.label, where.get(agent.cwd) ?? nowhere))
+      })
+
+      const elsewhere = Effect.forEach(
+        config.machines ?? [],
+        (machine) =>
+          there(machine).pipe(
+            Effect.tapError((error) => Effect.logWarning(`agents on ${machine.label}: ${error.message}`)),
+            Effect.orElseSucceed((): ReadonlyArray<LiveAgent> => [])
+          ),
+        { concurrency: 2 }
+      )
+
+      const list = Effect.all([here, elsewhere], { concurrency: 2 }).pipe(
+        Effect.mapBoth({
+          onSuccess: ([local, remote]) => [...local, ...remote.flat()],
+          onFailure: (error) => new AgentsUnavailable({ reason: error.message })
+        }),
         Effect.withSpan("Agents.list")
       )
 
-      const prompt = Effect.fn("Agents.prompt")(function* (agent: string, text: string) {
-        yield* Effect.annotateCurrentSpan("agent", agent)
+      const prompt = Effect.fn("Agents.prompt")(function* (target: AgentTarget, text: string) {
+        yield* Effect.annotateCurrentSpan("agent", target.pane)
+        const machine = target.machine === null ? [] : ["--machine", target.machine]
         yield* shell
-          .run("herdr", ["agent", "prompt", agent, text])
-          .pipe(Effect.mapError((error) => new PromptFailed({ agent, reason: error.message })))
+          .run("herdr", [...machine, "agent", "prompt", target.pane, text])
+          .pipe(Effect.mapError((error) => new PromptFailed({ agent: target.pane, reason: error.message })))
       })
 
       return Agents.of({ list, prompt })

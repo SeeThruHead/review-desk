@@ -28,6 +28,7 @@ const empty: Records = { claims: new Map(), triage: new Map(), known: new Map(),
 
 const agent = (name: string, branch: string, working = false): LiveAgent => ({
   name: SessionName.make(name),
+  machine: null,
   pane: `w1:${name}`,
   cwd: `/work/${name}`,
   working,
@@ -124,7 +125,7 @@ describe("delivering what the other side wrote", () => {
       records: seenReviewer,
       agents: [agent("auth", "main", true)]
     })
-    expect(steps.deliveries.map((delivery) => [delivery.agent, delivery.items])).toEqual([
+    expect(steps.deliveries.map((delivery) => [delivery.agent.pane, delivery.items])).toEqual([
       ["w1:auth", [`t:${facts.threads[0]?.comments[1]?.id}`]]
     ])
     expect(steps.deliveries[0]?.message).toContain("Added the await")
@@ -146,7 +147,7 @@ describe("delivering what the other side wrote", () => {
       records,
       agents: [agent("other", "main"), agent("builder", "feature-9")]
     })
-    expect(steps.deliveries.map((delivery) => delivery.agent)).toEqual(["w1:builder"])
+    expect(steps.deliveries.map((delivery) => delivery.agent.pane)).toEqual(["w1:builder"])
     expect(steps.deliveries[0]?.message).toContain("Rename this")
     expect(steps.deliveries[0]?.message).toContain("CI failed on abc1234")
     expect(steps.deliveries[0]?.message).toContain("review-desk comment github:acme/api#9 --reply-to")
@@ -238,7 +239,7 @@ describe("delivering what the other side wrote", () => {
       records,
       agents: [remoteless, { ...agent("detached", "x"), branch: Option.none() }, agent("builder", "feature-9")]
     })
-    expect(steps.deliveries.map((delivery) => delivery.agent)).toEqual(["w1:builder"])
+    expect(steps.deliveries.map((delivery) => delivery.agent.pane)).toEqual(["w1:builder"])
     expect(steps.deliveries[0]?.message).toContain("CI failed")
     expect(steps.deliveries[0]?.message).not.toContain("--reply-to")
   })

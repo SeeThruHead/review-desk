@@ -30,6 +30,7 @@ import {
   SubscriptionRef
 } from "effect"
 import { Agents, type LiveAgent } from "../agents/Agents.ts"
+import { type AgentTarget, targetFor } from "../agents/Remote.ts"
 import { DeskConfig } from "../config/DeskConfig.ts"
 import { type BranchRuns, Forges } from "../forge/Forge.ts"
 import { Shell } from "../platform/Shell.ts"
@@ -74,6 +75,9 @@ const jobsFor =
           Effect.map((jobs) => ({ ...change, jobs }))
         )
       : Effect.succeed({ ...change, jobs: [] })
+
+const placeOf = (target: AgentTarget): string =>
+  target.machine === null ? target.pane : `${target.pane} on ${target.machine}`
 
 export const summaryOf = (board: Board): Summary => ({
   ready: Count.make(board.ready.length),
@@ -143,10 +147,12 @@ export class Desk extends Context.Service<
         yield* Effect.forEach(
           steps.routes,
           (route) =>
-            agents.prompt(route.session, route.message).pipe(
+            agents.prompt(route.target, route.message).pipe(
               Effect.andThen(repo.claim(route.pull.key, route.session)),
               Effect.andThen(repo.remember(route.pull.key, route.pull.checks, route.items)),
-              Effect.tap(() => Effect.logInfo(`routed ${route.pull.key} to ${route.session}`)),
+              Effect.tap(() =>
+                Effect.logInfo(`routed ${route.pull.key} to ${route.session} (${placeOf(route.target)})`)
+              ),
               Effect.catch((error) => Effect.logWarning(error.message))
             ),
           { discard: true }
@@ -158,7 +164,7 @@ export class Desk extends Context.Service<
               Effect.andThen(repo.remember(delivery.pull.key, delivery.pull.checks, delivery.items)),
               Effect.tap(() =>
                 Effect.logInfo(
-                  `delivered ${delivery.items.length} updates on ${delivery.pull.key} to ${delivery.agent}`
+                  `delivered ${delivery.items.length} updates on ${delivery.pull.key} to ${placeOf(delivery.agent)}`
                 )
               ),
               Effect.catch((error) => Effect.logWarning(error.message))
@@ -186,10 +192,10 @@ export class Desk extends Context.Service<
         const reported = yield* Effect.forEach(changes, jobsFor(gitea, watched))
         const message = branchMessage(watched, reported, config.owner)
         yield* Effect.forEach(
-          reported.length === 0 ? [] : watched.panes,
-          (pane) =>
-            agents.prompt(pane, message).pipe(
-              Effect.tap(() => Effect.logInfo(`delivered CI updates on ${watched.key} to ${pane}`)),
+          reported.length === 0 ? [] : watched.agents,
+          (target) =>
+            agents.prompt(target, message).pipe(
+              Effect.tap(() => Effect.logInfo(`delivered CI updates on ${watched.key} to ${placeOf(target)}`)),
               Effect.catch((error) => Effect.logWarning(error.message))
             ),
           { discard: true }
@@ -267,8 +273,9 @@ export class Desk extends Context.Service<
             reason: Text.make("no area in the config covers this repository; pass --session")
           })
         const brief = { owner: config.owner, limit: config.roundLimit, desk: config.desk }
+        const live = yield* liveAgents
         yield* agents
-          .prompt(chosen, routingBrief(pull, brief))
+          .prompt(targetFor(chosen, live), routingBrief(pull, brief))
           .pipe(Effect.mapError((error) => new DeliveryFailed({ key, reason: Text.make(error.message) })))
         yield* repo.claim(key, chosen).pipe(Effect.orDie)
         yield* refresh

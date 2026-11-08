@@ -5,6 +5,7 @@ import type { PullFacts } from "@review-desk/domain/Facts.ts"
 import { isTrustedRepo } from "@review-desk/domain/Trust.ts"
 import { Option } from "effect"
 import type { LiveAgent } from "../agents/Agents.ts"
+import type { AgentTarget } from "../agents/Remote.ts"
 import type { DeskSettings } from "../config/DeskConfig.ts"
 
 export type BranchSettings = Pick<DeskSettings, "desk" | "aliases" | "owner" | "repos">
@@ -13,7 +14,7 @@ export type Watched = {
   readonly key: string
   readonly repo: RepoSlug
   readonly branch: string
-  readonly panes: ReadonlyArray<string>
+  readonly agents: ReadonlyArray<AgentTarget>
 }
 
 export type Reported = BranchChange & { readonly jobs: ReadonlyArray<Text> }
@@ -39,7 +40,7 @@ const trusted = (settings: BranchSettings, repo: RepoSlug): boolean =>
 const hasOpenPull = (facts: ReadonlyArray<PullFacts>, repo: RepoSlug, branch: string): boolean =>
   facts.some((pull) => pull.forge === "gitea" && pull.state === "open" && same(pull.repo, repo) && pull.head === branch)
 
-type Located = { readonly pane: string; readonly repo: RepoSlug; readonly branch: string }
+type Located = { readonly agent: AgentTarget; readonly repo: RepoSlug; readonly branch: string }
 
 const keyOf = (entry: Located): string => `${entry.repo}@${entry.branch}`
 
@@ -51,7 +52,7 @@ const locate = (settings: BranchSettings, host: string, agent: LiveAgent): Reado
   )
   if (repo === null || branch === "" || branch === "HEAD") return []
 
-  return trusted(settings, repo) ? [{ pane: agent.pane, repo, branch }] : []
+  return trusted(settings, repo) ? [{ agent: { machine: agent.machine, pane: agent.pane }, repo, branch }] : []
 }
 
 export const watchedBranches = (
@@ -70,7 +71,7 @@ export const watchedBranches = (
       key: keyOf(first),
       repo: first.repo,
       branch: first.branch,
-      panes: located.filter((entry) => keyOf(entry) === keyOf(first)).map((entry) => entry.pane)
+      agents: located.filter((entry) => keyOf(entry) === keyOf(first)).map((entry) => entry.agent)
     }))
 }
 

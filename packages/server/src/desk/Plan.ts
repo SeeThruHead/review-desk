@@ -7,6 +7,7 @@ import { readyOrder, relationsOf } from "@review-desk/domain/Relations.ts"
 import { isTrustedPerson, isTrustedRepo, mayReachAgent } from "@review-desk/domain/Trust.ts"
 import { Option } from "effect"
 import type { LiveAgent } from "../agents/Agents.ts"
+import { type AgentTarget, targetFor } from "../agents/Remote.ts"
 import type { Area, DeskSettings } from "../config/DeskConfig.ts"
 import type { Records } from "../store/DeskRepo.ts"
 import { type Brief, type Item, routingBrief, updateMessage } from "./Messages.ts"
@@ -26,13 +27,14 @@ export type Inputs = {
 export type Route = {
   readonly pull: PullFacts
   readonly session: SessionName
+  readonly target: AgentTarget
   readonly message: string
   readonly items: ReadonlyArray<string>
 }
 
 export type Delivery = {
   readonly pull: PullFacts
-  readonly agent: string
+  readonly agent: AgentTarget
   readonly message: string
   readonly items: ReadonlyArray<string>
 }
@@ -159,6 +161,7 @@ const routeOf = (input: Inputs, entry: Considered): ReadonlyArray<Route> => {
     {
       pull: entry.pull,
       session: area.session,
+      target: targetFor(area.session, input.agents),
       message: routingBrief(entry.pull, brief(input.settings)),
       items: itemsOf(entry.pull).map((item) => item.key)
     }
@@ -191,7 +194,7 @@ const deliveryOf = (
     deliveries: [
       {
         pull,
-        agent: agent.pane,
+        agent: { machine: agent.machine, pane: agent.pane },
         message: updateMessage(pull, role, wanted, failedChecks, brief(input.settings)),
         items: wanted.map((item) => item.key)
       }

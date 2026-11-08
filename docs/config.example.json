@@ -1,8 +1,13 @@
 {
   "desk": "your-github-login",
-  "aliases": ["your-gitea-login"],
+  "aliases": [
+    "your-gitea-login"
+  ],
   "owner": "Your Name",
-  "roles": ["author", "reviewer"],
+  "roles": [
+    "author",
+    "reviewer"
+  ],
   "repos": [
     {
       "forge": "github",
@@ -13,18 +18,27 @@
       "slug": "you/other-project"
     }
   ],
-  "people": ["your-github-login", "a-teammate"],
+  "people": [
+    "your-github-login",
+    "a-teammate"
+  ],
   "areas": [
     {
       "name": "project",
       "session": "project-reviewer",
-      "repos": ["you/project"]
+      "repos": [
+        "you/project"
+      ]
     },
     {
       "name": "auth",
       "session": "auth",
-      "repos": ["you/other-project"],
-      "paths": ["src/auth/"]
+      "repos": [
+        "you/other-project"
+      ],
+      "paths": [
+        "src/auth/"
+      ]
     }
   ],
   "roundLimit": 3,
@@ -38,10 +52,20 @@
   },
   "github": {
     "api": "https://api.github.com",
-    "tokenCommand": ["gh", "auth", "token"]
+    "tokenCommand": [
+      "gh",
+      "auth",
+      "token"
+    ]
   },
   "gitea": {
     "url": "https://gitea.example.com",
     "tokenFile": "/path/to/gitea-token"
-  }
+  },
+  "machines": [
+    {
+      "label": "OTHER-MACHINE",
+      "seat": "other-machine"
+    }
+  ]
 }

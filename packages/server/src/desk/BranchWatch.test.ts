@@ -17,6 +17,7 @@ const host = "gitea.example"
 
 const agent = (name: string, remote: string, branch: string): LiveAgent => ({
   name: SessionName.make(name),
+  machine: name === "homelab-2" ? "STHDEV" : null,
   pane: `w1:${name}`,
   cwd: `/work/${name}`,
   working: false,
@@ -52,8 +53,21 @@ describe("which branches get CI updates", () => {
     )
 
     expect(watched).toEqual([
-      { key: "sth/homelab@main", repo: "sth/homelab", branch: "main", panes: ["w1:homelab", "w1:homelab-2"] },
-      { key: "friends/shared@fix-it", repo: "friends/shared", branch: "fix-it", panes: ["w1:shared"] }
+      {
+        key: "sth/homelab@main",
+        repo: "sth/homelab",
+        branch: "main",
+        agents: [
+          { machine: null, pane: "w1:homelab" },
+          { machine: "STHDEV", pane: "w1:homelab-2" }
+        ]
+      },
+      {
+        key: "friends/shared@fix-it",
+        repo: "friends/shared",
+        branch: "fix-it",
+        agents: [{ machine: null, pane: "w1:shared" }]
+      }
     ])
   })
 

@@ -85,6 +85,8 @@ Routing picks the first area in the config whose repositories (and, if given, pa
 
 CI on a Gitea branch with no open pull request (repositories that push straight to main) goes to the agents on that branch, as in prwatch: a workflow that fails, with its failed jobs, and a failing workflow that passes again. A branch is watched when an agent is on it in a repository owned by one of the desk's logins or listed in `repos` (`BranchWatch.ts`, pure, and `Branches.ts` in the domain). The first look at a branch records its runs without delivering anything.
 
+Agents can live on other machines. `machines` in the config lists Herdr machine labels with their sth-seat names; each poll the desk lists those machines' agents (`herdr --machine <label> agent list`), reads every checkout's branch and remote in one `sth-seat run <seat>` call (`agents/Remote.ts`), and prompts them with `herdr --machine <label> agent prompt`. A machine that does not answer is skipped for that poll.
+
 ## Decisions for this scale
 
 - One person per desk, one SQLite file in the desk's home folder. Keys are the forge's own pull request keys (`github:owner/repo#n`) because every row is a cache of something the forge owns; there is nothing the desk creates that would need its own id.

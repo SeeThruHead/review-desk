@@ -28,7 +28,8 @@ export const DeskSettings = Schema.Struct({
   port: Schema.Int,
   sidediff: Schema.NullOr(Schema.Struct({ checkouts: Schema.Record(Schema.String, Schema.String) })),
   github: Schema.Struct({ api: Schema.String, tokenCommand: Schema.Array(Schema.String) }),
-  gitea: Schema.NullOr(Schema.Struct({ url: Schema.String, tokenFile: Schema.String }))
+  gitea: Schema.NullOr(Schema.Struct({ url: Schema.String, tokenFile: Schema.String })),
+  machines: Schema.optionalKey(Schema.Array(Schema.Struct({ label: Schema.String, seat: Schema.String })))
 })
 export type DeskSettings = typeof DeskSettings.Type
 

@@ -1,6 +1,5 @@
 import type { Html, HtmlBuilder } from "foldkit/html"
 import type { Child } from "@seethruhead/sth-ui/core/content.ts"
-import { gridCol } from "@seethruhead/sth-ui/core/components/Grid/Grid.ts"
 import type * as ScrollArea from "@seethruhead/sth-ui/core/components/ScrollArea/model.ts"
 import { ui } from "../theme/ui.ts"
 
@@ -27,27 +26,21 @@ export const DeskLayout = <M>(h: HtmlBuilder<M>, props: DeskLayoutProps<M>): Htm
         gap: "lg",
         children: [
           props.header,
-          ui.Grid(h, {
-            gutter: "xl",
-            align: "stretch",
-            overflow: "visible",
+          ui.Flex(h, {
+            direction: { base: "column-reverse", [wide]: "row" },
+            gap: "xl",
             children: [
-              gridCol({
-                span: { base: 12, [wide]: "auto" },
-                order: { base: 2, [wide]: 1 },
-                children: [
-                  ui.Box(h, {
-                    component: "main",
-                    children: [ui.Stack(h, { gap: "xl", children: [...props.alerts, ...props.main] })]
-                  })
-                ]
+              ui.Box(h, {
+                component: "main",
+                flex: 1,
+                miw: 0,
+                children: [ui.Stack(h, { gap: "xl", children: [...props.alerts, ...props.main] })]
               }),
-              gridCol({
-                span: { base: 12, [wide]: "content" },
-                order: { base: 1, [wide]: 2 },
+              ui.Box(h, {
+                flex: "none",
+                w: { base: "100%", [wide]: 400 },
                 children: [
                   ui.Box(h, {
-                    w: { base: "100%", [wide]: 400 },
                     pos: { base: "static", [wide]: "sticky" },
                     top: 16,
                     children: [

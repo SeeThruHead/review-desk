@@ -64,3 +64,17 @@ export const PullFacts = Schema.Struct({
   updatedAt: IsoTime
 })
 export type PullFacts = typeof PullFacts.Type
+
+export const IssueFacts = Schema.Struct({
+  forge: Forge,
+  repo: RepoSlug,
+  number: PrNumber,
+  id: ForgeId,
+  title: Text,
+  body: Text,
+  url: Url,
+  author: Login,
+  createdAt: IsoTime,
+  comments: Schema.Array(Comment)
+})
+export type IssueFacts = typeof IssueFacts.Type

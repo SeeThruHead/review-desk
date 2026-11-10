@@ -1,8 +1,8 @@
 import { BunRuntime, BunServices } from "@effect/platform-bun"
 import { CommentOutcome, DeskRpcs } from "@review-desk/contract/Contract.ts"
 import { Verdict } from "@review-desk/contract/Board.ts"
-import { PrKey, SessionName, Text } from "@review-desk/contract/Ids.ts"
-import { Cause, Config, Console, Effect, Layer, Option, Stream } from "effect"
+import { Login, PrKey, RepoSlug, SessionName, Text } from "@review-desk/contract/Ids.ts"
+import { Cause, Config, Console, Effect, Layer, Option, Schema, Stream } from "effect"
 import { Argument, Command, Flag } from "effect/cli"
 import { FetchHttpClient } from "effect/http"
 import { RpcClient, RpcSerialization } from "effect/rpc"
@@ -38,7 +38,7 @@ const withDesk = <A, E>(use: (client: Effect.Success<typeof makeClient>) => Effe
   Effect.scoped(Effect.flatMap(makeClient, use)).pipe(Effect.provide(ClientLive))
 
 const key = Argument.String("pull").pipe(
-  Argument.withDescription("The pull request, as forge:owner/repo#number"),
+  Argument.withDescription("The pull request or issue, as forge:owner/repo#number"),
   Argument.withSchema(PrKey)
 )
 
@@ -60,6 +60,10 @@ const comment = Command.make(
     outcome: Flag.Literals("outcome", CommentOutcome.literals).pipe(
       Flag.withDescription("Settle the thread"),
       Flag.withDefault("open")
+    ),
+    close: Flag.Boolean("close").pipe(
+      Flag.withDescription("On an issue, close it after the comment"),
+      Flag.withDefault(false)
     )
   },
   Effect.fn(function* (input) {
@@ -70,7 +74,8 @@ const comment = Command.make(
         outcome: input.outcome,
         replyTo: Option.getOrNull(Option.map(input.replyTo, Text.make)),
         path: Option.getOrNull(Option.map(input.path, Text.make)),
-        line: Option.getOrNull(input.line)
+        line: Option.getOrNull(input.line),
+        close: input.close
       })
     )
     yield* Console.log(`posted ${posted.url}`)
@@ -92,16 +97,90 @@ const triage = Command.make(
   })
 ).pipe(Command.withDescription("Report the review verdict for the human queue"))
 
+const claimPull = Effect.fnUntraced(function* (target: string, session: Option.Option<string>) {
+  const pull = yield* Schema.decodeEffect(PrKey)(target)
+  yield* withDesk((client) =>
+    client.Claim({ key: pull, session: Option.getOrNull(Option.map(session, SessionName.make)) })
+  )
+  yield* Console.log(`claimed ${pull}`)
+})
+
+type IssueClaimInput = {
+  readonly target: string
+  readonly from: ReadonlyArray<string>
+  readonly pane: Option.Option<string>
+  readonly machine: Option.Option<string>
+  readonly release: boolean
+}
+
+class NoAuthors extends Schema.TaggedError<NoAuthors, { readonly brand: unique symbol }>()("NoAuthors", {}) {
+  override get message() {
+    return "say whose issues to deliver: pass --from <login> at least once"
+  }
+}
+
+class NoPane extends Schema.TaggedError<NoPane, { readonly brand: unique symbol }>()("NoPane", {}) {
+  override get message() {
+    return "no pane: run this inside a Herdr pane, or pass --pane"
+  }
+}
+
+const paneOf = (input: IssueClaimInput) =>
+  Effect.flatMap(Config.option(Config.String("HERDR_PANE_ID")), (fromEnv) =>
+    Effect.fromOption(Option.orElse(input.pane, () => fromEnv)).pipe(Effect.mapError(() => new NoPane()))
+  )
+
+const claimIssues = Effect.fnUntraced(function* (input: IssueClaimInput) {
+  const repo = yield* Schema.decodeEffect(RepoSlug)(input.target)
+  const pane = yield* paneOf(input)
+  const machine = Option.getOrNull(input.machine)
+  const where = machine === null ? pane : `${pane} on ${machine}`
+  if (input.release) {
+    const done = yield* withDesk((client) => client.ReleaseIssues({ repo, machine, pane }))
+
+    return yield* Console.log(`released ${done.released} issue claim(s) on ${repo} for ${where}`)
+  }
+  const from = yield* Schema.decodeUnknownEffect(Schema.NonEmptyArray(Login))(input.from).pipe(
+    Effect.mapError(() => new NoAuthors())
+  )
+  const claimed = yield* withDesk((client) => client.ClaimIssues({ repo, from, machine, pane }))
+  yield* Console.log(`watching ${repo} issues on ${claimed.forges.join(" and ")} from ${from.join(", ")} for ${where}`)
+})
+
 const claim = Command.make(
   "claim",
-  { key, session: Flag.String("session").pipe(Flag.withDescription("Herdr agent to hand it to"), Flag.optional) },
-  Effect.fn(function* (input) {
-    yield* withDesk((client) =>
-      client.Claim({ key: input.key, session: Option.getOrNull(Option.map(input.session, SessionName.make)) })
+  {
+    target: Argument.String("target").pipe(
+      Argument.withDescription("A pull request as forge:owner/repo#number, or with --issues a repository as owner/repo")
+    ),
+    session: Flag.String("session").pipe(Flag.withDescription("Herdr agent to hand a pull request to"), Flag.optional),
+    issues: Flag.Boolean("issues").pipe(
+      Flag.withDescription("Claim the repository's issues for this pane"),
+      Flag.withDefault(false)
+    ),
+    from: Flag.String("from").pipe(
+      Flag.withDescription("Author whose issues and comments reach the pane (repeat for more)"),
+      Flag.atLeast(0)
+    ),
+    pane: Flag.String("pane").pipe(
+      Flag.withDescription("Herdr pane to deliver to (default $HERDR_PANE_ID)"),
+      Flag.optional
+    ),
+    machine: Flag.String("machine").pipe(
+      Flag.withDescription("Herdr machine label of that pane when it is on another machine, such as STHDEV"),
+      Flag.optional
+    ),
+    release: Flag.Boolean("release").pipe(
+      Flag.withDescription("With --issues, stop watching the repository's issues"),
+      Flag.withDefault(false)
     )
-    yield* Console.log(`claimed ${input.key}`)
+  },
+  Effect.fn(function* (input) {
+    if (input.issues) return yield* claimIssues(input)
+
+    return yield* claimPull(input.target, input.session)
   })
-).pipe(Command.withDescription("Claim a pull request and hand it to an agent for review"))
+).pipe(Command.withDescription("Claim a pull request for an agent to review, or a repository's issues for this pane"))
 
 const sketchybar = Command.make(
   "sketchybar",

@@ -13,6 +13,7 @@ export default defineConfig({
         "src/desk/Messages.ts",
         "src/desk/BranchWatch.ts",
         "src/forge/GitHubSearch.ts",
+        "src/desk/IssueWatch.ts",
         "src/agents/Remote.ts",
         "src/store/DeskRepo.ts"
       ],

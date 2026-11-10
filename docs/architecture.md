@@ -87,6 +87,8 @@ CI on a Gitea branch with no open pull request (repositories that push straight 
 
 Agents can live on other machines. `machines` in the config lists Herdr machine labels with their sth-seat names; each poll the desk lists those machines' agents (`herdr --machine <label> agent list`), reads every checkout's branch and remote in one `sth-seat run <seat>` call (`agents/Remote.ts`), and prompts them with `herdr --machine <label> agent prompt`. A machine that does not answer is skipped for that poll.
 
+Issues reach agents through claims. `review-desk claim <owner/repo> --issues --from <login>` records the pane (and its Herdr machine) with the authors it trusts (`issue_claims`). Each poll the desk reads the open issues and their comments of every claimed repository, on each forge where `repos` lists it, and delivers new issues and comments from those authors only (`IssueWatch.ts`, pure). Everything else is marked seen and dropped. A new claim records what is already there without delivering it. `review-desk comment <forge:owner/repo#n> --body … [--close]` answers on an issue with the agent label and can close it; the desk treats any key that is not one of its pull requests as an issue in a configured repository.
+
 ## Decisions for this scale
 
 - One person per desk, one SQLite file in the desk's home folder. Keys are the forge's own pull request keys (`github:owner/repo#n`) because every row is a cache of something the forge owns; there is nothing the desk creates that would need its own id.

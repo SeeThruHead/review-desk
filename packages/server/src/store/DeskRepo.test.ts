@@ -1,5 +1,5 @@
 import { describe, expect, layer } from "@effect/vitest"
-import { PrKey, SessionName, Text } from "@review-desk/contract/Ids.ts"
+import { Login, PrKey, RepoSlug, SessionName, Text } from "@review-desk/contract/Ids.ts"
 import { Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
 import { DatabaseInMemory } from "./Database.ts"
@@ -42,6 +42,34 @@ describe("the desk's own records", () => {
 
         expect(branches.get("sth/homelab@main")).toEqual({ done: [1, 2], failing: [] })
         expect(branches.size).toBe(2)
+      })
+    )
+
+    it.effect("keeps issue claims, marks them as first seen, remembers their items and releases them", () =>
+      Effect.gen(function* () {
+        const repo = yield* DeskRepo
+        const claim = {
+          id: "gitea:sth/tether@STHDEV/wQ:p3",
+          forge: "gitea" as const,
+          repo: RepoSlug.make("sth/tether"),
+          from: [Login.make("tether-bot")],
+          target: { machine: "STHDEV", pane: "wQ:p3" }
+        }
+        yield* repo.claimIssues(claim)
+        yield* repo.markBaselined(claim.id)
+        yield* repo.claimIssues({ ...claim, from: [Login.make("tether-bot"), Login.make("sth")] })
+        yield* repo.rememberIssueItems(claim.id, ["issue:12", "comment:5"])
+
+        const claims = yield* repo.issueClaims
+        const records = yield* repo.records
+        const first = yield* repo.releaseIssues(claim.id)
+        const second = yield* repo.releaseIssues(claim.id)
+        const after = yield* repo.issueClaims
+
+        expect(claims).toEqual([{ ...claim, from: ["tether-bot", "sth"], baselined: true }])
+        expect([...records.seen]).toEqual(expect.arrayContaining([`${claim.id} issue:12`, `${claim.id} comment:5`]))
+        expect([first, second]).toEqual([true, false])
+        expect(after).toEqual([])
       })
     )
 

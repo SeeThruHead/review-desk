@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Count, Login } from "@review-desk/contract/Ids.ts"
 import { Option } from "effect"
-import { Marker, excerpt, markerOf, plainText, settledOutcome, stamp } from "./Protocol.ts"
+import { Marker, excerpt, issueStamp, markerOf, plainText, settledOutcome, stamp } from "./Protocol.ts"
 
 describe("the desk-to-desk comment protocol", () => {
   it.prop("a stamped comment always reads back the marker it was stamped with", [Marker], ([marker]) => {
@@ -53,5 +53,11 @@ describe("the desk-to-desk comment protocol", () => {
     expect(excerpt("a".repeat(200), 10)).toBe(`${"a".repeat(10)}…`)
     expect(settledOutcome("open")).toEqual(Option.none())
     expect(settledOutcome("dropped")).toEqual(Option.some("dropped"))
+  })
+
+  it("labels an agent's reply on an issue without a round", () => {
+    expect(issueStamp("Shane", "  Fixed in abc123  ")).toBe(
+      "> [!NOTE]\n> AI agent reply, not yet read by Shane\n> Review Desk, on an issue\n\nFixed in abc123"
+    )
   })
 })

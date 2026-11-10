@@ -1,6 +1,6 @@
 import type { Checks } from "@review-desk/contract/Board.ts"
 import { IsoTime, Login, PrNumber, type RepoSlug, Text, Url, prKey } from "@review-desk/contract/Ids.ts"
-import { Branch, ForgeId, type PullFacts } from "@review-desk/domain/Facts.ts"
+import { Branch, ForgeId, type IssueFacts, type PullFacts } from "@review-desk/domain/Facts.ts"
 import { Duration, Effect, Schema } from "effect"
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
 import { type ForgeClient, ForgeError, type Post } from "./Forge.ts"
@@ -166,6 +166,47 @@ export const factsOf = (repo: RepoSlug, node: PullNode): PullFacts => ({
 
 const Created = Schema.Struct({ html_url: Schema.String })
 
+const IssueNode = Schema.Struct({
+  number: Schema.Finite,
+  databaseId: Schema.Finite,
+  title: Schema.String,
+  body: Schema.String,
+  url: Schema.String,
+  createdAt: Schema.String,
+  author: Author,
+  comments: Nodes(CommentNode)
+})
+
+const IssuesResponse = Schema.Struct({
+  data: Schema.Struct({ repository: Schema.NullOr(Schema.Struct({ issues: Nodes(IssueNode) })) })
+})
+
+const ISSUES_QUERY = `query($owner: String!, $name: String!) {
+  repository(owner: $owner, name: $name) {
+    issues(states: [OPEN], first: 30, orderBy: { field: UPDATED_AT, direction: DESC }) {
+      nodes {
+        number databaseId title body url createdAt author { login }
+        comments(last: 50) { nodes { databaseId body createdAt url author { login } } }
+      }
+    }
+  }
+}`
+
+const issueOf =
+  (repo: RepoSlug) =>
+  (node: typeof IssueNode.Type): IssueFacts => ({
+    forge: "github",
+    repo,
+    number: PrNumber.make(node.number),
+    id: ForgeId.make(String(node.databaseId)),
+    title: Text.make(node.title),
+    body: Text.make(node.body),
+    url: Url.make(node.url),
+    author: loginOf(node.author),
+    createdAt: IsoTime.make(node.createdAt),
+    comments: node.comments.nodes.map(comment)
+  })
+
 const failed = (error: { readonly message: string }) => new ForgeError({ forge: "github", reason: error.message })
 
 const requestFor = (pull: PullFacts, post: Post) => {
@@ -235,5 +276,46 @@ export const gitHubClient = Effect.fnUntraced(function* (api: string, token: str
     return created.html_url
   })
 
-  return { pulls, post } satisfies ForgeClient
+  const send = <S extends Schema.Top>(request: HttpClientRequest.HttpClientRequest, schema: S) =>
+    request.pipe(
+      http.execute,
+      Effect.flatMap(HttpClientResponse.schemaBodyJson(schema)),
+      Effect.timeout(Duration.seconds(30)),
+      Effect.mapError(failed)
+    )
+
+  const issues = Effect.fn("GitHub.issues")(function* (repo: RepoSlug) {
+    yield* Effect.annotateCurrentSpan("repo", repo)
+    const [owner, name] = repo.split("/")
+    const response = yield* send(
+      HttpClientRequest.post("/graphql").pipe(
+        HttpClientRequest.bodyJsonUnsafe({ query: ISSUES_QUERY, variables: { owner, name } })
+      ),
+      IssuesResponse
+    )
+
+    return (response.data.repository?.issues.nodes ?? []).map(issueOf(repo))
+  })
+
+  const commentOnIssue = Effect.fn("GitHub.commentOnIssue")(function* (repo: RepoSlug, number: number, body: string) {
+    const created = yield* send(
+      HttpClientRequest.post(`/repos/${repo}/issues/${number}/comments`).pipe(
+        HttpClientRequest.bodyJsonUnsafe({ body })
+      ),
+      Created
+    )
+
+    return created.html_url
+  })
+
+  const closeIssue = Effect.fn("GitHub.closeIssue")(function* (repo: RepoSlug, number: number) {
+    yield* send(
+      HttpClientRequest.patch(`/repos/${repo}/issues/${number}`).pipe(
+        HttpClientRequest.bodyJsonUnsafe({ state: "closed" })
+      ),
+      Schema.Struct({ state: Schema.String })
+    )
+  })
+
+  return { pulls, post, issues, commentOnIssue, closeIssue } satisfies ForgeClient
 })

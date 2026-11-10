@@ -1,6 +1,7 @@
 import { Settled, Triage } from "@review-desk/contract/Board.ts"
-import { type PrKey, SessionName } from "@review-desk/contract/Ids.ts"
+import { Forge, Login, type PrKey, RepoSlug, SessionName } from "@review-desk/contract/Ids.ts"
 import { SeenBranch } from "@review-desk/domain/Branches.ts"
+import type { IssueClaim } from "../desk/IssueWatch.ts"
 import { Context, DateTime, Effect, Layer, Schema } from "effect"
 import { SqlClient } from "effect/sql"
 
@@ -24,6 +25,18 @@ const TriageRow = Schema.Struct({
 })
 const PullRow = Schema.Struct({ pull: Schema.String, checks: Schema.String })
 const ItemRow = Schema.Struct({ pull: Schema.String, item: Schema.String })
+const IssueClaimRow = Schema.Struct({
+  id: Schema.String,
+  forge: Forge,
+  repo: RepoSlug,
+  machine: Schema.NullOr(Schema.String),
+  pane: Schema.String,
+  from_logins: Schema.fromJsonString(Schema.Array(Login)),
+  baselined: Schema.Int
+})
+
+const LoginsJson = Schema.fromJsonString(Schema.Array(Login))
+
 const BranchRow = Schema.Struct({
   branch: Schema.String,
   done: Schema.fromJsonString(SeenBranch.fields.done),
@@ -52,6 +65,11 @@ export class DeskRepo extends Context.Service<
     readonly remember: (pull: PrKey, checks: string, items: ReadonlyArray<string>) => Effect.Effect<void, DeskRepoError>
     readonly branches: Effect.Effect<ReadonlyMap<string, SeenBranch>, DeskRepoError>
     readonly saveBranch: (branch: string, seen: SeenBranch) => Effect.Effect<void, DeskRepoError>
+    readonly issueClaims: Effect.Effect<ReadonlyArray<IssueClaim>, DeskRepoError>
+    readonly claimIssues: (claim: Omit<IssueClaim, "baselined">) => Effect.Effect<void, DeskRepoError>
+    readonly releaseIssues: (id: string) => Effect.Effect<boolean, DeskRepoError>
+    readonly markBaselined: (id: string) => Effect.Effect<void, DeskRepoError>
+    readonly rememberIssueItems: (id: string, items: ReadonlyArray<string>) => Effect.Effect<void, DeskRepoError>
   }
 >()("review-desk/server/DeskRepo") {
   static readonly layer = Layer.effect(
@@ -135,7 +153,66 @@ export class DeskRepo extends Context.Service<
           ON CONFLICT (branch) DO UPDATE SET done = excluded.done, failing = excluded.failing`
       }, failed)
 
-      return DeskRepo.of({ records, claim, saveTriage, remember, branches, saveBranch })
+      const issueClaims = sql`SELECT id, forge, repo, machine, pane, from_logins, baselined FROM issue_claims`.pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(IssueClaimRow))),
+        Effect.map((rows) =>
+          rows.map((row): IssueClaim => ({
+            id: row.id,
+            forge: row.forge,
+            repo: row.repo,
+            from: row.from_logins,
+            target: { machine: row.machine, pane: row.pane },
+            baselined: row.baselined === 1
+          }))
+        ),
+        failed,
+        Effect.withSpan("DeskRepo.issueClaims")
+      )
+
+      const claimIssues = Effect.fn("DeskRepo.claimIssues")(function* (issueClaim: Omit<IssueClaim, "baselined">) {
+        const from = yield* Schema.encodeEffect(LoginsJson)(issueClaim.from)
+        yield* sql`INSERT INTO issue_claims (id, forge, repo, machine, pane, from_logins, baselined)
+          VALUES (${issueClaim.id}, ${issueClaim.forge}, ${issueClaim.repo}, ${issueClaim.target.machine}, ${issueClaim.target.pane}, ${from}, 0)
+          ON CONFLICT (id) DO UPDATE SET from_logins = excluded.from_logins`
+      }, failed)
+
+      const releaseIssues = Effect.fn("DeskRepo.releaseIssues")(function* (id: string) {
+        const before = yield* sql`SELECT id FROM issue_claims WHERE id = ${id}`
+        yield* sql`DELETE FROM issue_claims WHERE id = ${id}`
+
+        return before.length > 0
+      }, failed)
+
+      const markBaselined = Effect.fn("DeskRepo.markBaselined")(function* (id: string) {
+        yield* sql`UPDATE issue_claims SET baselined = 1 WHERE id = ${id}`
+      }, failed)
+
+      const rememberIssueItems = Effect.fn("DeskRepo.rememberIssueItems")(function* (
+        id: string,
+        items: ReadonlyArray<string>
+      ) {
+        yield* Effect.forEach(
+          items,
+          (item) => sql`INSERT OR IGNORE INTO seen_items (pull, item) VALUES (${id}, ${item})`,
+          {
+            discard: true
+          }
+        )
+      }, failed)
+
+      return DeskRepo.of({
+        records,
+        claim,
+        saveTriage,
+        remember,
+        branches,
+        saveBranch,
+        issueClaims,
+        claimIssues,
+        releaseIssues,
+        markBaselined,
+        rememberIssueItems
+      })
     })
   )
 }

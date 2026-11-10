@@ -1,6 +1,13 @@
 import { IsoTime, Login, PrNumber, type RepoSlug, Text, Url, prKey } from "@review-desk/contract/Ids.ts"
 import type { Run } from "@review-desk/domain/Branches.ts"
-import { Branch, type Comment, ForgeId, type PullFacts, type Thread } from "@review-desk/domain/Facts.ts"
+import {
+  Branch,
+  type Comment,
+  ForgeId,
+  type IssueFacts,
+  type PullFacts,
+  type Thread
+} from "@review-desk/domain/Facts.ts"
 import { Duration, Effect, Schema } from "effect"
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
 import { type BranchRuns, type ForgeClient, ForgeError, type Post } from "./Forge.ts"
@@ -57,6 +64,16 @@ const IssueCommentJson = Schema.Struct({
 const FileJson = Schema.Struct({ filename: Schema.String })
 
 const StatusJson = Schema.Struct({ state: Schema.String, total_count: Schema.Finite })
+
+const IssueJson = Schema.Struct({
+  number: Schema.Finite,
+  id: Schema.Finite,
+  title: Schema.String,
+  body: Schema.NullOr(Schema.String),
+  html_url: Schema.String,
+  created_at: Schema.String,
+  user: User
+})
 
 const RunJson = Schema.Struct({
   id: Schema.Int,
@@ -289,5 +306,65 @@ export const giteaClient = Effect.fnUntraced(function* (url: string, token: stri
     return (found.jobs ?? []).filter((job) => job.conclusion === "failure").map((job) => Text.make(job.name))
   })
 
-  return { pulls, post, runs, failedJobs } satisfies ForgeClient & BranchRuns
+  const issues = Effect.fn("Gitea.issues")(function* (repo: RepoSlug) {
+    yield* Effect.annotateCurrentSpan("repo", repo)
+    const open = yield* get(`/repos/${repo}/issues?type=issues&state=open&limit=50`, Schema.Array(IssueJson))
+
+    return yield* Effect.forEach(
+      open,
+      (issue) =>
+        Effect.map(
+          get(`/repos/${repo}/issues/${issue.number}/comments`, Schema.Array(IssueCommentJson)),
+          (comments): IssueFacts => ({
+            forge: "gitea",
+            repo,
+            number: PrNumber.make(issue.number),
+            id: ForgeId.make(String(issue.id)),
+            title: Text.make(issue.title),
+            body: Text.make(issue.body ?? ""),
+            url: Url.make(issue.html_url),
+            author: loginOf(issue.user),
+            createdAt: IsoTime.make(issue.created_at),
+            comments: comments.map((comment) => ({
+              id: ForgeId.make(String(comment.id)),
+              author: loginOf(comment.user),
+              body: Text.make(comment.body),
+              at: IsoTime.make(comment.created_at),
+              url: Url.make(comment.html_url)
+            }))
+          })
+        ),
+      { concurrency: 2 }
+    )
+  })
+
+  const send = <S extends Schema.Top>(request: HttpClientRequest.HttpClientRequest, schema: S) =>
+    request.pipe(
+      http.execute,
+      Effect.flatMap(HttpClientResponse.schemaBodyJson(schema)),
+      Effect.timeout(Duration.seconds(30)),
+      Effect.mapError(failed)
+    )
+
+  const commentOnIssue = Effect.fn("Gitea.commentOnIssue")(function* (repo: RepoSlug, number: number, body: string) {
+    const created = yield* send(
+      HttpClientRequest.post(`/repos/${repo}/issues/${number}/comments`).pipe(
+        HttpClientRequest.bodyJsonUnsafe({ body })
+      ),
+      Created
+    )
+
+    return created.html_url
+  })
+
+  const closeIssue = Effect.fn("Gitea.closeIssue")(function* (repo: RepoSlug, number: number) {
+    yield* send(
+      HttpClientRequest.patch(`/repos/${repo}/issues/${number}`).pipe(
+        HttpClientRequest.bodyJsonUnsafe({ state: "closed" })
+      ),
+      Schema.Struct({ state: Schema.String })
+    )
+  })
+
+  return { pulls, post, runs, failedJobs, issues, commentOnIssue, closeIssue } satisfies ForgeClient & BranchRuns
 })

@@ -44,6 +44,13 @@ export const stamp = (input: Stamp, body: string): Text =>
     ].join("\n")
   )
 
+export const issueStamp = (owner: string, body: string): Text =>
+  Text.make(
+    ["> [!NOTE]", `> AI agent reply, not yet read by ${owner}`, "> Review Desk, on an issue", "", body.trim()].join(
+      "\n"
+    )
+  )
+
 export const plainText = (body: string): string =>
   body
     .replace(/<!--[\s\S]*?-->/g, " ")

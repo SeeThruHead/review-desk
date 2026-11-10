@@ -1,7 +1,7 @@
 import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
 import { Board, Settled, Verdict } from "./Board.ts"
-import { Count, PrKey, SessionName, Text, Url } from "./Ids.ts"
+import { Count, Forge, Login, PrKey, RepoSlug, SessionName, Text, Url } from "./Ids.ts"
 
 export class UnknownPull extends Schema.TaggedError<UnknownPull, { readonly brand: unique symbol }>()("UnknownPull", {
   key: PrKey
@@ -64,9 +64,18 @@ export const CommentRequest = Schema.Struct({
   outcome: CommentOutcome,
   replyTo: Schema.NullOr(Text),
   path: Schema.NullOr(Text),
-  line: Schema.NullOr(Schema.Int)
+  line: Schema.NullOr(Schema.Int),
+  close: Schema.optionalKey(Schema.Boolean)
 })
 export type CommentRequest = typeof CommentRequest.Type
+
+export const IssueClaimRequest = Schema.Struct({
+  repo: RepoSlug,
+  from: Schema.NonEmptyArray(Login),
+  machine: Schema.NullOr(Schema.String),
+  pane: Schema.String
+})
+export type IssueClaimRequest = typeof IssueClaimRequest.Type
 
 export const Summary = Schema.Struct({ ready: Count, working: Count, talking: Count })
 export type Summary = typeof Summary.Type
@@ -95,5 +104,14 @@ export const DeskRpcs = RpcGroup.make(
   Rpc.make("Claim", {
     payload: { key: PrKey, session: Schema.NullOr(SessionName) },
     error: Schema.Union([UnknownPull, DeliveryFailed])
+  }),
+  Rpc.make("ClaimIssues", {
+    payload: IssueClaimRequest,
+    success: Schema.Struct({ forges: Schema.Array(Forge) }),
+    error: NotConfigured
+  }),
+  Rpc.make("ReleaseIssues", {
+    payload: { repo: RepoSlug, machine: Schema.NullOr(Schema.String), pane: Schema.String },
+    success: Schema.Struct({ released: Count })
   })
 )

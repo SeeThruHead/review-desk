@@ -1,6 +1,7 @@
 import type { Board } from "@review-desk/contract/Board.ts"
 import {
   type CommentRequest,
+  type IssueClaimRequest,
   DeliveryFailed,
   NotConfigured,
   PostFailed,
@@ -10,11 +11,22 @@ import {
   type TriageReport,
   UnknownPull
 } from "@review-desk/contract/Contract.ts"
-import { Count, IsoTime, Login, type PrKey, type SessionName, Text, Url } from "@review-desk/contract/Ids.ts"
+import {
+  Count,
+  type Forge,
+  IsoTime,
+  Login,
+  type PrKey,
+  type RepoSlug,
+  type SessionName,
+  Text,
+  Url
+} from "@review-desk/contract/Ids.ts"
 import { type BranchChange, type SeenBranch, branchChanges } from "@review-desk/domain/Branches.ts"
 import type { PullFacts, Side, Thread } from "@review-desk/domain/Facts.ts"
 import { threadState } from "@review-desk/domain/Lifecycle.ts"
-import { markerOf, stamp } from "@review-desk/domain/Protocol.ts"
+import { keyParts } from "@review-desk/domain/Keys.ts"
+import { issueStamp, markerOf, stamp } from "@review-desk/domain/Protocol.ts"
 import { countIn } from "@review-desk/domain/Queue.ts"
 import {
   Context,
@@ -36,6 +48,7 @@ import { type BranchRuns, Forges } from "../forge/Forge.ts"
 import { Shell } from "../platform/Shell.ts"
 import { DeskRepo } from "../store/DeskRepo.ts"
 import { type Reported, type Watched, branchMessage, watchedBranches } from "./BranchWatch.ts"
+import { claimId, issuePlan } from "./IssueWatch.ts"
 import { routingBrief } from "./Messages.ts"
 import { areaFor, plan, roleOf } from "./Plan.ts"
 
@@ -97,6 +110,10 @@ export class Desk extends Context.Service<
       request: CommentRequest
     ) => Effect.Effect<{ readonly url: Url }, UnknownPull | RoundLimitReached | PostFailed>
     readonly openInSidediff: (key: PrKey) => Effect.Effect<void, UnknownPull | SidediffFailed | NotConfigured>
+    readonly claimIssues: (
+      request: IssueClaimRequest
+    ) => Effect.Effect<{ readonly forges: ReadonlyArray<Forge> }, NotConfigured>
+    readonly releaseIssues: (repo: RepoSlug, target: AgentTarget) => Effect.Effect<{ readonly released: Count }>
   }
 >()("review-desk/server/Desk") {
   static readonly layer = Layer.effect(
@@ -223,6 +240,55 @@ export class Desk extends Context.Service<
         )
       }
 
+      const forgesFor = (slug: string) =>
+        config.repos.filter((entry) => entry.slug.toLowerCase() === slug.toLowerCase() && forges[entry.forge] !== null)
+
+      const issuesOf = (forge: Forge, slug: RepoSlug) => {
+        const client = forges[forge]
+        if (client === null) return Effect.succeed([])
+
+        return client.issues(slug).pipe(
+          Effect.tapError((error) => Effect.logWarning(`${error.message}; skipping ${slug}'s issues this time`)),
+          Effect.orElseSucceed(() => [])
+        )
+      }
+
+      const watchIssues = Effect.gen(function* () {
+        const claims = yield* repo.issueClaims
+        const wanted = [...new Map(claims.map((claim) => [`${claim.forge}:${claim.repo}`, claim])).values()]
+        const issues = yield* Effect.forEach(wanted, (claim) => issuesOf(claim.forge, claim.repo), { concurrency: 2 })
+        const records = yield* repo.records
+        const steps = issuePlan(claims, issues.flat(), records.seen, config.owner)
+        const delivered = new Set(
+          steps.deliveries.flatMap((delivery) => delivery.items.map((item) => `${delivery.claimId} ${item}`))
+        )
+        yield* Effect.forEach(
+          steps.deliveries,
+          (delivery) =>
+            agents.prompt(delivery.target, delivery.message).pipe(
+              Effect.andThen(repo.rememberIssueItems(delivery.claimId, delivery.items)),
+              Effect.tap(() =>
+                Effect.logInfo(`delivered ${delivery.items.length} issue updates to ${placeOf(delivery.target)}`)
+              ),
+              Effect.catch((error) => Effect.logWarning(error.message))
+            ),
+          { discard: true }
+        )
+        yield* Effect.forEach(
+          steps.remember,
+          (entry) =>
+            repo.rememberIssueItems(
+              entry.claimId,
+              entry.items.filter((item) => !delivered.has(`${entry.claimId} ${item}`))
+            ),
+          { discard: true }
+        )
+        yield* Effect.forEach(steps.baselined, repo.markBaselined, { discard: true })
+      }).pipe(
+        Effect.catch((error) => Effect.logWarning(error.message)),
+        Effect.withSpan("Desk.watchIssues")
+      )
+
       const cycle = lock
         .withPermits(1)(
           Effect.gen(function* () {
@@ -231,6 +297,7 @@ export class Desk extends Context.Service<
             const before = yield* repo.records
             yield* execute(plan({ settings: config, facts, records: before, agents: live }))
             yield* watchBranches(facts, live)
+            yield* watchIssues
             const after = yield* repo.records
             const steps = plan({ settings: config, facts, records: after, agents: live })
             const polledAt = yield* now
@@ -281,7 +348,59 @@ export class Desk extends Context.Service<
         yield* refresh
       })
 
-      const postComment = Effect.fn("Desk.postComment")(function* (request: CommentRequest) {
+      const postIssueComment = Effect.fn("Desk.postIssueComment")(function* (request: CommentRequest) {
+        yield* Effect.annotateCurrentSpan("issue", request.key)
+        const parts = keyParts(request.key)
+        const client = forgesFor(parts.repo).some((entry) => entry.forge === parts.forge) ? forges[parts.forge] : null
+        if (client === null) return yield* new UnknownPull({ key: request.key })
+        const failed = (error: { readonly message: string }) =>
+          new PostFailed({ key: request.key, reason: Text.make(error.message) })
+        const url = yield* client
+          .commentOnIssue(parts.repo, parts.number, issueStamp(config.owner, request.body))
+          .pipe(Effect.mapError(failed))
+        yield* request.close === true
+          ? client.closeIssue(parts.repo, parts.number).pipe(Effect.mapError(failed))
+          : Effect.void
+
+        return { url: Url.make(url) }
+      })
+
+      const postComment = (request: CommentRequest) =>
+        Effect.flatMap(Ref.get(factsRef), (facts) =>
+          facts.some((pull) => pull.key === request.key) ? postPullComment(request) : postIssueComment(request)
+        )
+
+      const claimIssues = Effect.fn("Desk.claimIssues")(function* (request: IssueClaimRequest) {
+        const entries = forgesFor(request.repo)
+        if (entries.length === 0)
+          return yield* new NotConfigured({ feature: Text.make(`issues for ${request.repo} (add it to repos)`) })
+        const target = { machine: request.machine, pane: request.pane }
+        yield* Effect.forEach(
+          entries,
+          (entry) =>
+            repo.claimIssues({
+              id: claimId(entry.forge, entry.slug, target),
+              forge: entry.forge,
+              repo: entry.slug,
+              from: request.from,
+              target
+            }),
+          { discard: true }
+        ).pipe(Effect.orDie)
+        yield* refresh
+
+        return { forges: entries.map((entry) => entry.forge) }
+      })
+
+      const releaseIssues = Effect.fn("Desk.releaseIssues")(function* (slug: RepoSlug, target: AgentTarget) {
+        const released = yield* Effect.forEach(forgesFor(slug), (entry) =>
+          repo.releaseIssues(claimId(entry.forge, entry.slug, target))
+        ).pipe(Effect.orDie)
+
+        return { released: Count.make(released.filter((one) => one).length) }
+      })
+
+      const postPullComment = Effect.fn("Desk.postComment")(function* (request: CommentRequest) {
         yield* Effect.annotateCurrentSpan("pull", request.key)
         const pull = yield* pullOf(request.key)
         const records = yield* repo.records.pipe(Effect.orDie)
@@ -348,7 +467,9 @@ export class Desk extends Context.Service<
         reportTriage,
         claim,
         postComment,
-        openInSidediff
+        openInSidediff,
+        claimIssues,
+        releaseIssues
       })
     })
   )

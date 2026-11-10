@@ -1,6 +1,6 @@
 import type { RepoSlug, Text } from "@review-desk/contract/Ids.ts"
 import type { Run } from "@review-desk/domain/Branches.ts"
-import type { PullFacts } from "@review-desk/domain/Facts.ts"
+import type { IssueFacts, PullFacts } from "@review-desk/domain/Facts.ts"
 import { Context, type Effect, Schema } from "effect"
 
 export class ForgeError extends Schema.TaggedError<ForgeError, { readonly brand: unique symbol }>()("ForgeError", {
@@ -22,6 +22,9 @@ export type Post = {
 export type ForgeClient = {
   readonly pulls: (repo: RepoSlug) => Effect.Effect<ReadonlyArray<PullFacts>, ForgeError>
   readonly post: (pull: PullFacts, post: Post) => Effect.Effect<string, ForgeError>
+  readonly issues: (repo: RepoSlug) => Effect.Effect<ReadonlyArray<IssueFacts>, ForgeError>
+  readonly commentOnIssue: (repo: RepoSlug, number: number, body: string) => Effect.Effect<string, ForgeError>
+  readonly closeIssue: (repo: RepoSlug, number: number) => Effect.Effect<void, ForgeError>
 }
 
 export type BranchRuns = {

@@ -43,4 +43,4 @@ On Linux, Waybar can poll `review-desk summary`, which prints the same counts as
 - `areas`: which Herdr session reviews which repositories (and, optionally, paths).
 - `roundLimit`, `intakeLabel`, `pollSeconds`, `port`.
 - `sidediff.checkouts`: where to open pull requests in sidediff.
-- `github.tokenCommand` (for example `["gh", "auth", "token"]`) and `gitea.url` / `gitea.tokenFile` (a token with `write:issue` and `write:repository`).
+- `github.tokenCommand` (for example `["gh", "auth", "token"]`) and `gitea.url` / `gitea.tokenFile` (a token with `write:issue` and `write:repository`). `gitea.discoverOwned: true` also watches every repository on Gitea owned by the desk's logins, so new ones need no config change.

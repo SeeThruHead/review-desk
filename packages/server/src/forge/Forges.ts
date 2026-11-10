@@ -22,7 +22,7 @@ export const ForgesLive = Layer.effect(
             .pipe(Effect.flatMap((token) => gitHubClient(config.github.api, token.trim(), config.intakeLabel)))
         : null
     const gitea =
-      usesForge(config, "gitea") && config.gitea !== null
+      (usesForge(config, "gitea") || config.gitea?.discoverOwned === true) && config.gitea !== null
         ? yield* fs
             .readFileString(config.gitea.tokenFile)
             .pipe(Effect.flatMap((token) => giteaClient(config.gitea?.url ?? "", token.trim())))

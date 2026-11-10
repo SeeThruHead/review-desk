@@ -30,6 +30,7 @@ export type ForgeClient = {
 export type BranchRuns = {
   readonly runs: (repo: RepoSlug, branch: string) => Effect.Effect<ReadonlyArray<Run>, ForgeError>
   readonly failedJobs: (repo: RepoSlug, run: number) => Effect.Effect<ReadonlyArray<Text>, ForgeError>
+  readonly ownedRepos: (logins: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<RepoSlug>, ForgeError>
 }
 
 export class Forges extends Context.Service<

@@ -10,6 +10,7 @@ import {
 } from "@review-desk/domain/Facts.ts"
 import { Duration, Effect, Schema } from "effect"
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
+import { ownedBy } from "../desk/Repos.ts"
 import { type BranchRuns, type ForgeClient, ForgeError, type Post } from "./Forge.ts"
 
 const User = Schema.NullOr(Schema.Struct({ login: Schema.String }))
@@ -366,5 +367,28 @@ export const giteaClient = Effect.fnUntraced(function* (url: string, token: stri
     )
   })
 
-  return { pulls, post, runs, failedJobs, issues, commentOnIssue, closeIssue } satisfies ForgeClient & BranchRuns
+  const RepoJson = Schema.Struct({
+    full_name: Schema.String,
+    owner: Schema.Struct({ login: Schema.String }),
+    archived: Schema.Boolean
+  })
+
+  const reposPage = (page: number) => get(`/user/repos?limit=50&page=${page}`, Schema.Array(RepoJson))
+
+  const ownedRepos = Effect.fn("Gitea.ownedRepos")(function* (logins: ReadonlyArray<string>) {
+    const pages = yield* Effect.forEach([1, 2, 3, 4], reposPage, { concurrency: 2 })
+
+    return ownedBy(pages.flat(), logins)
+  })
+
+  return {
+    pulls,
+    post,
+    runs,
+    failedJobs,
+    issues,
+    commentOnIssue,
+    closeIssue,
+    ownedRepos
+  } satisfies ForgeClient & BranchRuns
 })

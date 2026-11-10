@@ -49,6 +49,7 @@ import { Shell } from "../platform/Shell.ts"
 import { DeskRepo } from "../store/DeskRepo.ts"
 import { type Reported, type Watched, branchMessage, watchedBranches } from "./BranchWatch.ts"
 import { claimId, issuePlan } from "./IssueWatch.ts"
+import { type RepoRef, withDiscovered } from "./Repos.ts"
 import { routingBrief } from "./Messages.ts"
 import { areaFor, plan, roleOf } from "./Plan.ts"
 
@@ -135,7 +136,16 @@ export class Desk extends Context.Service<
       const factsRef = yield* Ref.make<ReadonlyArray<PullFacts>>([])
       const lock = yield* Semaphore.make(1)
 
-      const fetchRepo = (entry: (typeof config.repos)[number]) => {
+      const reposRef = yield* Ref.make<ReadonlyArray<RepoRef>>(config.repos)
+
+      const discover = Effect.gen(function* () {
+        const gitea = forges.gitea
+        if (gitea === null || config.gitea?.discoverOwned !== true) return
+        const owned = yield* gitea.ownedRepos([config.desk, ...config.aliases])
+        yield* Ref.set(reposRef, withDiscovered(config.repos, "gitea", owned))
+      }).pipe(Effect.catch((error) => Effect.logWarning(`${error.message}; keeping the last list of repositories`)))
+
+      const fetchRepo = (entry: RepoRef) => {
         const client = forges[entry.forge]
         if (client === null) return Effect.succeed([])
 
@@ -149,9 +159,9 @@ export class Desk extends Context.Service<
         )
       }
 
-      const fetchFacts = Effect.forEach(config.repos, fetchRepo, { concurrency: 2 }).pipe(
-        Effect.map((all) => all.flat())
-      )
+      const fetchFacts = Effect.flatMap(Ref.get(reposRef), (repos) =>
+        Effect.forEach(repos, fetchRepo, { concurrency: 2 })
+      ).pipe(Effect.map((all) => all.flat()))
 
       const liveAgents = agents.list.pipe(
         Effect.tapError((error) => Effect.logWarning(error.message)),
@@ -220,7 +230,11 @@ export class Desk extends Context.Service<
         yield* repo.saveBranch(watched.key, next)
       })
 
-      const watchBranches = (facts: ReadonlyArray<PullFacts>, live: ReadonlyArray<LiveAgent>) => {
+      const watchBranches = (
+        settings: typeof config,
+        facts: ReadonlyArray<PullFacts>,
+        live: ReadonlyArray<LiveAgent>
+      ) => {
         const gitea = forges.gitea
         const host = forges.giteaHost
         if (gitea === null || host === null) return Effect.void
@@ -228,7 +242,7 @@ export class Desk extends Context.Service<
         return repo.branches.pipe(
           Effect.flatMap((seen) =>
             Effect.forEach(
-              watchedBranches(config, host, facts, live),
+              watchedBranches(settings, host, facts, live),
               (watched) =>
                 watchBranch(gitea, watched, seen.get(watched.key)).pipe(
                   Effect.catch((error) => Effect.logWarning(error.message))
@@ -240,8 +254,8 @@ export class Desk extends Context.Service<
         )
       }
 
-      const forgesFor = (slug: string) =>
-        config.repos.filter((entry) => entry.slug.toLowerCase() === slug.toLowerCase() && forges[entry.forge] !== null)
+      const forgesFor = (repos: ReadonlyArray<RepoRef>, slug: string) =>
+        repos.filter((entry) => entry.slug.toLowerCase() === slug.toLowerCase() && forges[entry.forge] !== null)
 
       const issuesOf = (forge: Forge, slug: RepoSlug) => {
         const client = forges[forge]
@@ -292,14 +306,16 @@ export class Desk extends Context.Service<
       const cycle = lock
         .withPermits(1)(
           Effect.gen(function* () {
+            yield* discover
+            const settings = { ...config, repos: yield* Ref.get(reposRef) }
             const [facts, live] = yield* Effect.all([fetchFacts, liveAgents], { concurrency: 2 })
             yield* Ref.set(factsRef, facts)
             const before = yield* repo.records
-            yield* execute(plan({ settings: config, facts, records: before, agents: live }))
-            yield* watchBranches(facts, live)
+            yield* execute(plan({ settings, facts, records: before, agents: live }))
+            yield* watchBranches(settings, facts, live)
             yield* watchIssues
             const after = yield* repo.records
-            const steps = plan({ settings: config, facts, records: after, agents: live })
+            const steps = plan({ settings, facts, records: after, agents: live })
             const polledAt = yield* now
             yield* SubscriptionRef.set(boardRef, { ...empty, cards: steps.cards, ready: steps.ready, polledAt })
           })
@@ -351,7 +367,10 @@ export class Desk extends Context.Service<
       const postIssueComment = Effect.fn("Desk.postIssueComment")(function* (request: CommentRequest) {
         yield* Effect.annotateCurrentSpan("issue", request.key)
         const parts = keyParts(request.key)
-        const client = forgesFor(parts.repo).some((entry) => entry.forge === parts.forge) ? forges[parts.forge] : null
+        const repos = yield* Ref.get(reposRef)
+        const client = forgesFor(repos, parts.repo).some((entry) => entry.forge === parts.forge)
+          ? forges[parts.forge]
+          : null
         if (client === null) return yield* new UnknownPull({ key: request.key })
         const failed = (error: { readonly message: string }) =>
           new PostFailed({ key: request.key, reason: Text.make(error.message) })
@@ -371,7 +390,8 @@ export class Desk extends Context.Service<
         )
 
       const claimIssues = Effect.fn("Desk.claimIssues")(function* (request: IssueClaimRequest) {
-        const entries = forgesFor(request.repo)
+        const repos = yield* Ref.get(reposRef)
+        const entries = forgesFor(repos, request.repo)
         if (entries.length === 0)
           return yield* new NotConfigured({ feature: Text.make(`issues for ${request.repo} (add it to repos)`) })
         const target = { machine: request.machine, pane: request.pane }
@@ -393,7 +413,8 @@ export class Desk extends Context.Service<
       })
 
       const releaseIssues = Effect.fn("Desk.releaseIssues")(function* (slug: RepoSlug, target: AgentTarget) {
-        const released = yield* Effect.forEach(forgesFor(slug), (entry) =>
+        const repos = yield* Ref.get(reposRef)
+        const released = yield* Effect.forEach(forgesFor(repos, slug), (entry) =>
           repo.releaseIssues(claimId(entry.forge, entry.slug, target))
         ).pipe(Effect.orDie)
 

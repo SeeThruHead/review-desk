@@ -60,7 +60,8 @@
   },
   "gitea": {
     "url": "https://gitea.example.com",
-    "tokenFile": "/path/to/gitea-token"
+    "tokenFile": "/path/to/gitea-token",
+    "discoverOwned": true
   },
   "machines": [
     {

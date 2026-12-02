@@ -37,6 +37,36 @@ export const changedIds = <A>(
 ): ReadonlyArray<string> =>
   briefs.filter((brief) => cache.get(brief.id)?.stamp !== stampOf(brief)).map((brief) => brief.id)
 
+export type Pin<A> = { readonly repo: string; readonly node: A }
+
+export type Pins<A> = ReadonlyMap<string, Pin<A>>
+
+const isListed = (briefs: ReadonlyArray<Brief>, id: string): boolean => briefs.some((brief) => brief.id === id)
+
+export const unlistedPins = <A>(pins: Pins<A>, repo: string, briefs: ReadonlyArray<Brief>): ReadonlyArray<string> =>
+  [...pins].filter(([id, pin]) => pin.repo === repo && !isListed(briefs, id)).map(([id]) => id)
+
+export type Repin<A> = {
+  readonly repo: string
+  readonly briefs: ReadonlyArray<Brief>
+  readonly fresh: ReadonlyMap<string, A>
+  readonly isOpen: (node: A) => boolean
+}
+
+const keptPin = <A>(id: string, pin: Pin<A>, { repo, briefs, fresh, isOpen }: Repin<A>): ReadonlyArray<Pin<A>> => {
+  if (pin.repo !== repo) return [pin]
+  if (isListed(briefs, id)) return []
+  const node = fresh.get(id) ?? pin.node
+
+  return isOpen(node) ? [{ repo, node }] : []
+}
+
+export const repinned = <A>(pins: Pins<A>, read: Repin<A>): Pins<A> =>
+  new Map([...pins].flatMap(([id, pin]) => keptPin(id, pin, read).map((kept) => [id, kept] as const)))
+
+export const pinnedIn = <A>(pins: Pins<A>, repo: string): ReadonlyArray<A> =>
+  [...pins.values()].filter((pin) => pin.repo === repo).map((pin) => pin.node)
+
 export const uniqueById = <A extends { readonly id: string }>(found: ReadonlyArray<A>): ReadonlyArray<A> =>
   found.filter((item, index) => found.findIndex((other) => other.id === item.id) === index)
 

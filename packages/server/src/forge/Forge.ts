@@ -24,6 +24,7 @@ export type Post = {
 
 export type ForgeClient = {
   readonly pulls: (repo: RepoSlug) => Effect.Effect<ReadonlyArray<PullFacts>, ForgeError>
+  readonly pull: (repo: RepoSlug, number: number) => Effect.Effect<PullFacts | null, ForgeError>
   readonly post: (pull: PullFacts, post: Post) => Effect.Effect<string, ForgeError>
   readonly issues: (repo: RepoSlug) => Effect.Effect<ReadonlyArray<IssueFacts>, ForgeError>
   readonly mentions: (repo: RepoSlug) => Effect.Effect<ReadonlyArray<IssueFacts>, ForgeError>

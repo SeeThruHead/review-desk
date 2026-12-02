@@ -54,6 +54,16 @@ describe("looking up a pull request the desk has not polled yet", () => {
     })
   )
 
+  it.effect("finds a pull request search has not indexed yet by reading it by number after the poll misses", () =>
+    Effect.gen(function* () {
+      const seen = yield* Ref.make<string | undefined>(undefined)
+      const laggingSearch = Effect.void
+      const readByNumber = Ref.set(seen, "github:org/repo#7")
+      const found = yield* findOrPoll(Ref.get(seen), Effect.andThen(laggingSearch, readByNumber), () => "unknown")
+      expect(found).toBe("github:org/repo#7")
+    })
+  )
+
   it.effect("does not poll for a pull request it already knows", () =>
     Effect.gen(function* () {
       const polls = yield* Ref.make(0)

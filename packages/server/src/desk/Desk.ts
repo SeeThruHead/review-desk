@@ -28,7 +28,7 @@ import {
 import { type BranchChange, type SeenBranch, branchChanges } from "@review-desk/domain/Branches.ts"
 import type { IssueFacts, PullFacts, Side, Thread } from "@review-desk/domain/Facts.ts"
 import { threadState } from "@review-desk/domain/Lifecycle.ts"
-import { keyParts } from "@review-desk/domain/Keys.ts"
+import { type KeyParts, keyParts } from "@review-desk/domain/Keys.ts"
 import { issueStamp, markerOf, stamp } from "@review-desk/domain/Protocol.ts"
 import { summaryOf } from "@review-desk/domain/Summary.ts"
 import {
@@ -509,7 +509,27 @@ export class Desk extends Context.Service<
       const known = (key: PrKey) =>
         Ref.get(factsRef).pipe(Effect.map((facts) => facts.find((pull) => pull.key === key)))
 
-      const pullOf = (key: PrKey) => findOrPoll(known(key), cycle, () => new UnknownPull({ key }))
+      const watchedClient = (repos: ReadonlyArray<RepoRef>, parts: KeyParts) =>
+        forgesFor(repos, parts.repo).some((entry) => entry.forge === parts.forge) ? forges[parts.forge] : null
+
+      const register = Effect.fnUntraced(function* (key: PrKey) {
+        if ((yield* known(key)) !== undefined) return
+        const parts = keyParts(key)
+        const repos = yield* Ref.get(reposRef)
+        const client = watchedClient(repos, parts)
+        if (client === null) return
+        const fetched = yield* client.pull(parts.repo, parts.number).pipe(
+          Effect.tapError((error) =>
+            Effect.logDebug(`${key} is not a pull request the forge returns: ${error.message}`)
+          ),
+          Effect.orElseSucceed(() => null)
+        )
+        if (fetched === null) return
+        yield* Ref.update(factsRef, (facts) => (facts.some((pull) => pull.key === key) ? facts : [...facts, fetched]))
+      })
+
+      const pullOf = (key: PrKey) =>
+        findOrPoll(known(key), Effect.andThen(cycle, register(key)), () => new UnknownPull({ key }))
 
       const reportTriage = Effect.fn("Desk.reportTriage")(function* (report: TriageReport) {
         yield* Effect.annotateCurrentSpan("pull", report.key)
@@ -546,9 +566,7 @@ export class Desk extends Context.Service<
         yield* Effect.annotateCurrentSpan("issue", request.key)
         const parts = keyParts(request.key)
         const repos = yield* Ref.get(reposRef)
-        const client = forgesFor(repos, parts.repo).some((entry) => entry.forge === parts.forge)
-          ? forges[parts.forge]
-          : null
+        const client = watchedClient(repos, parts)
         if (client === null) return yield* new UnknownPull({ key: request.key })
         const failed = (error: { readonly message: string }) =>
           new PostFailed({ key: request.key, reason: Text.make(error.message) })
@@ -567,8 +585,9 @@ export class Desk extends Context.Service<
       })
 
       const postComment = (request: CommentRequest) =>
-        Effect.flatMap(Ref.get(factsRef), (facts) =>
-          facts.some((pull) => pull.key === request.key) ? postPullComment(request) : postIssueComment(request)
+        register(request.key).pipe(
+          Effect.andThen(known(request.key)),
+          Effect.flatMap((pull) => (pull === undefined ? postIssueComment(request) : postPullComment(request)))
         )
 
       const claimIssues = Effect.fn("Desk.claimIssues")(function* (request: IssueClaimRequest) {

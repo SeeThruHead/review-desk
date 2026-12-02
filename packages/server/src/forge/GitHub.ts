@@ -14,14 +14,18 @@ import {
   chunksOf,
   listDue,
   paceOf,
+  type Pins,
+  pinnedIn,
   readDue,
   refusalOf,
+  repinned,
   resumeAt,
   stampOf,
   uniqueById,
+  unlistedPins,
   verdictOf
 } from "./GitHubPoll.ts"
-import { searchesFor } from "./GitHubSearch.ts"
+import { searchesFor, uniqueByNumber } from "./GitHubSearch.ts"
 
 const Author = Schema.NullOr(Schema.Struct({ login: Schema.String, kind: Schema.optionalKey(Schema.String) }))
 const Nodes = <S extends Schema.Top>(item: S) => Schema.Struct({ nodes: Schema.Array(item) })
@@ -109,8 +113,14 @@ const ListData = Schema.Struct({
   rateLimit: Schema.NullOr(RateNode)
 })
 
+const IdentifiedPull = Schema.Struct({ id: Schema.String, ...PullNode.fields })
+
 const DetailData = Schema.Struct({
-  nodes: Schema.Array(Schema.NullOr(Schema.Struct({ id: Schema.String, ...PullNode.fields })))
+  nodes: Schema.Array(Schema.NullOr(IdentifiedPull))
+})
+
+const OnePullData = Schema.Struct({
+  repository: Schema.NullOr(Schema.Struct({ pullRequest: Schema.NullOr(IdentifiedPull) }))
 })
 
 const briefOf = (node: typeof BriefNode.Type): Brief => ({
@@ -147,6 +157,13 @@ const PULL_FIELDS = `fragment Pull on PullRequest {
 
 export const DETAIL_QUERY = `query($ids: [ID!]!) { nodes(ids: $ids) { ...Pull } }
 ${PULL_FIELDS}`
+
+export const ONE_PULL_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) { pullRequest(number: $number) { ...Pull } }
+}
+${PULL_FIELDS}`
+
+const isOpenNode = (node: PullNode): boolean => node.state === "OPEN"
 
 const detailBatch = 50
 
@@ -402,6 +419,7 @@ export const gitHubClient = Effect.fnUntraced(function* (
   const pauseReason = yield* Ref.make("")
   const strikes = yield* Ref.make(0)
   const cache = yield* Ref.make<ReadonlyMap<string, Cached<PullNode>>>(new Map())
+  const pins = yield* Ref.make<Pins<PullNode>>(new Map())
   const issueCache = yield* Ref.make<ReadonlyMap<string, Cached<typeof IssueNode.Type>>>(new Map())
   const mentionBriefs = yield* Ref.make<ReadonlyMap<string, ReadonlyArray<Brief>>>(new Map())
   const listed = yield* Ref.make<ReadonlyMap<string, Kept<PullFacts>>>(new Map())
@@ -523,7 +541,8 @@ export const gitHubClient = Effect.fnUntraced(function* (
       ].map(briefOf)
     )
     const known = yield* Ref.get(cache)
-    const fresh = yield* detailsOf(changedIds(briefs, known))
+    const pinned = yield* Ref.get(pins)
+    const fresh = yield* detailsOf([...changedIds(briefs, known), ...unlistedPins(pinned, repo, briefs)])
     const current = new Map(
       briefs.flatMap((brief) => {
         const node = fresh.get(brief.id) ?? known.get(brief.id)?.node
@@ -531,11 +550,28 @@ export const gitHubClient = Effect.fnUntraced(function* (
       })
     )
     yield* Ref.update(cache, (before) => new Map([...before, ...current]))
+    yield* Ref.update(pins, (before) => repinned(before, { repo, briefs, fresh, isOpen: isOpenNode }))
 
     return [...current.values()].map((entry) => factsOf(repo, entry.node))
   })
 
-  const pulls = Effect.fn("GitHub.pulls")(function* (repo: RepoSlug) {
+  const pullByNumber = Effect.fn("GitHub.pull")(function* (repo: RepoSlug, number: number) {
+    yield* Effect.annotateCurrentSpan("repo", repo)
+    const [owner, name] = repo.split("/")
+    const found = yield* graphql({ query: ONE_PULL_QUERY, variables: { owner, name, number } }, OnePullData)
+    const node = found.repository?.pullRequest ?? null
+    if (node === null) return null
+    yield* Ref.update(pins, (before) => new Map([...before, [node.id, { repo, node }]]))
+
+    return factsOf(repo, node)
+  })
+
+  const pulls = (repo: RepoSlug) =>
+    Effect.zipWith(listedPulls(repo), Ref.get(pins), (listedFacts, pinned) =>
+      uniqueByNumber([...listedFacts, ...pinnedIn(pinned, repo).map((node) => factsOf(repo, node))])
+    )
+
+  const listedPulls = Effect.fn("GitHub.pulls")(function* (repo: RepoSlug) {
     yield* Effect.annotateCurrentSpan("repo", repo)
     yield* notPaused
     const now = yield* nowMillis
@@ -638,5 +674,5 @@ export const gitHubClient = Effect.fnUntraced(function* (
     )
   })
 
-  return { pulls, post, issues, mentions, budget, commentOnIssue, closeIssue } satisfies ForgeClient
+  return { pulls, pull: pullByNumber, post, issues, mentions, budget, commentOnIssue, closeIssue } satisfies ForgeClient
 })

@@ -8,11 +8,15 @@ import {
   graphqlFailure,
   listDue,
   paceOf,
+  type Pins,
+  pinnedIn,
   readDue,
   refusalOf,
+  repinned,
   resumeAt,
   stampOf,
   uniqueById,
+  unlistedPins,
   verdictOf
 } from "./GitHubPoll.ts"
 
@@ -227,5 +231,46 @@ describe("how fast to read GitHub as the account's budget runs down", () => {
     expect(listDue("slow", undefined, 1000, 60_000)).toBe(true)
     expect(listDue("slow", 0, 60_000, 60_000)).toBe(false)
     expect(listDue("slow", 0, 90_000, 60_000)).toBe(true)
+  })
+})
+
+describe("a pull request fetched by number before search has it", () => {
+  type Node = { readonly number: number; readonly open: boolean }
+  const isOpen = (node: Node) => node.open
+  const fetched: Pins<Node> = new Map([
+    ["PR_new", { repo: "o/app", node: { number: 9, open: true } }],
+    ["PR_other", { repo: "o/lib", node: { number: 3, open: true } }]
+  ])
+
+  it("stays in the repository's pull requests while search still leaves it out, refreshed when re-read", () => {
+    const lagging = [brief("PR_old", "t1")]
+    expect(unlistedPins(fetched, "o/app", lagging)).toEqual(["PR_new"])
+    const kept = repinned(fetched, {
+      repo: "o/app",
+      briefs: lagging,
+      fresh: new Map([["PR_new", { number: 9, open: true }]]),
+      isOpen
+    })
+    expect(pinnedIn(kept, "o/app")).toEqual([{ number: 9, open: true }])
+    expect(pinnedIn(kept, "o/lib")).toEqual([{ number: 3, open: true }])
+  })
+
+  it("is let go once search lists it, or once it is no longer open", () => {
+    const found = repinned(fetched, { repo: "o/app", briefs: [brief("PR_new", "t2")], fresh: new Map(), isOpen })
+    expect(pinnedIn(found, "o/app")).toEqual([])
+    expect(unlistedPins(fetched, "o/app", [brief("PR_new", "t2")])).toEqual([])
+    const closed = repinned(fetched, {
+      repo: "o/app",
+      briefs: [],
+      fresh: new Map([["PR_new", { number: 9, open: false }]]),
+      isOpen
+    })
+    expect(pinnedIn(closed, "o/app")).toEqual([])
+    expect(pinnedIn(closed, "o/lib")).toHaveLength(1)
+  })
+
+  it("keeps what it last read when the re-read did not return it", () => {
+    const kept = repinned(fetched, { repo: "o/app", briefs: [], fresh: new Map(), isOpen })
+    expect(pinnedIn(kept, "o/app")).toEqual([{ number: 9, open: true }])
   })
 })

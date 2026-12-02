@@ -278,6 +278,14 @@ export const giteaClient = Effect.fnUntraced(function* (url: string, token: stri
     return [...detailed, ...closed.filter((pull) => pull.merged).map((pull) => factsOf(repo, pull, noDetails))]
   })
 
+  const pullByNumber = Effect.fn("Gitea.pull")(function* (repo: RepoSlug, number: number) {
+    yield* Effect.annotateCurrentSpan("repo", repo)
+    const found = yield* get(`/repos/${repo}/pulls/${number}`, PullJson)
+    const details = yield* detailsFor(repo, found)
+
+    return factsOf(repo, found, details)
+  })
+
   const Created = Schema.Struct({ html_url: Schema.String })
 
   const post = Effect.fn("Gitea.post")(function* (pull: PullFacts, input: Post) {
@@ -394,6 +402,7 @@ export const giteaClient = Effect.fnUntraced(function* (url: string, token: stri
 
   return {
     pulls,
+    pull: pullByNumber,
     post,
     runs,
     failedJobs,

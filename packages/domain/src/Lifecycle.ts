@@ -13,15 +13,22 @@ import type {
   Triage
 } from "@review-desk/contract/Board.ts"
 import { Count, IsoTime, Text } from "@review-desk/contract/Ids.ts"
-import { Array, Option } from "effect"
+import { Array, Data, Option } from "effect"
 import type { PullFacts, Review, Side, Thread } from "./Facts.ts"
 import { type Marker, excerpt, isFromAgent, markerOf } from "./Protocol.ts"
 
-export type ThreadState =
-  | { readonly _tag: "Human" }
-  | { readonly _tag: "Settled"; readonly outcome: Outcome; readonly note: string }
-  | { readonly _tag: "Open"; readonly round: number; readonly waitingOn: Side }
-  | { readonly _tag: "AtLimit"; readonly round: number }
+export type ThreadState = Data.TaggedEnum<{
+  Human: {}
+  Settled: { readonly outcome: Outcome; readonly note: string }
+  Open: { readonly round: number; readonly waitingOn: Side }
+  AtLimit: { readonly round: number }
+}>
+
+export const ThreadState = Data.taggedEnum<ThreadState>()
+
+const isOpen = ThreadState.$is("Open")
+
+const isAtLimit = ThreadState.$is("AtLimit")
 
 const markersIn = (thread: Thread): ReadonlyArray<Marker> =>
   thread.comments.flatMap((comment) => Option.toArray(markerOf(comment.body)))
@@ -33,20 +40,21 @@ export const threadState = (thread: Thread, limit: number): ThreadState => {
   const note = Option.match(last, { onNone: () => "", onSome: (comment) => excerpt(comment.body) })
   const round = Math.max(0, ...markers.map((marker) => marker.round))
 
-  if (markers.length === 0) return { _tag: "Human" }
-  if (thread.resolved) return { _tag: "Settled", outcome: settledAs(lastMarker), note }
-  if (Option.isNone(lastMarker)) return { _tag: "Human" }
-  if (lastMarker.value.outcome !== "open") return { _tag: "Settled", outcome: lastMarker.value.outcome, note }
-  if (lastMarker.value.side === "author" && round >= limit) return { _tag: "AtLimit", round }
+  if (markers.length === 0) return ThreadState.Human()
+  if (thread.resolved) return ThreadState.Settled({ outcome: settledAs(lastMarker), note })
+  if (Option.isNone(lastMarker)) return ThreadState.Human()
+  if (lastMarker.value.outcome !== "open") return ThreadState.Settled({ outcome: lastMarker.value.outcome, note })
+  if (lastMarker.value.side === "author" && round >= limit) return ThreadState.AtLimit({ round })
 
-  return { _tag: "Open", round, waitingOn: lastMarker.value.side === "reviewer" ? "author" : "reviewer" }
+  return ThreadState.Open({ round, waitingOn: lastMarker.value.side === "reviewer" ? "author" : "reviewer" })
 }
+
+const waitingOnAuthor = (state: ThreadState): boolean => isOpen(state) && state.waitingOn === "author"
 
 export const answeredByCommit = (thread: Thread, limit: number): boolean => {
   if (thread.changedSince !== true) return false
-  const state = threadState(thread, limit)
 
-  return state._tag === "Open" && state.waitingOn === "author"
+  return waitingOnAuthor(threadState(thread, limit))
 }
 
 const settledAs = (marker: Option.Option<Marker>): Outcome =>
@@ -102,7 +110,7 @@ const quietStage = (facts: PullFacts, desk: Desk, context: Context): Stage => {
 export const stageOf = (facts: PullFacts, desk: Desk, context: Context, states: ReadonlyArray<ThreadState>): Stage => {
   if (facts.state === "merged") return "merged"
   if (humanReviewed(facts, context.role, desk.logins)) return "reviewed"
-  if (states.some((state) => state._tag === "Open")) return "talking"
+  if (states.some(isOpen)) return "talking"
   if (!reviewerPosted(facts)) return quietStage(facts, desk, context)
   if (context.role === "reviewer" && context.triage === null) return "reviewing"
 
@@ -110,7 +118,7 @@ export const stageOf = (facts: PullFacts, desk: Desk, context: Context, states: 
 }
 
 const roundOf = (states: ReadonlyArray<ThreadState>, desk: Desk, role: Role): Round | null => {
-  const open = states.flatMap((state) => (state._tag === "Open" ? [state] : []))
+  const open = states.filter(isOpen)
 
   return Option.match(Array.last(open), {
     onNone: () => null,
@@ -123,7 +131,7 @@ const roundOf = (states: ReadonlyArray<ThreadState>, desk: Desk, role: Role): Ro
 }
 
 const settledOf = (thread: Thread, state: ThreadState): ReadonlyArray<Settled> =>
-  state._tag === "Settled"
+  ThreadState.$is("Settled")(state)
     ? [{ thread: Text.make(thread.path), outcome: state.outcome, note: Text.make(state.note) }]
     : []
 
@@ -136,11 +144,16 @@ const viewOf = (thread: Thread, state: ThreadState, role: Role): ReadonlyArray<T
     round: Count.make(Math.max(0, ...markersIn(thread).map((marker) => marker.round))),
     latest: latestText(thread)
   }
-  if (state._tag === "Human") return []
-  if (state._tag === "Settled") return [{ ...base, status: "settled", outcome: state.outcome, turn: null }]
-  if (state._tag === "AtLimit") return [{ ...base, status: "for-you", outcome: null, turn: null }]
-
-  return [{ ...base, status: "open", outcome: null, turn: state.waitingOn === sideOf(role) ? "mine" : "theirs" }]
+  return ThreadState.$match(state, {
+    Human: (): ReadonlyArray<ThreadView> => [],
+    Settled: (settled): ReadonlyArray<ThreadView> => [
+      { ...base, status: "settled", outcome: settled.outcome, turn: null }
+    ],
+    AtLimit: (): ReadonlyArray<ThreadView> => [{ ...base, status: "for-you", outcome: null, turn: null }],
+    Open: (open): ReadonlyArray<ThreadView> => [
+      { ...base, status: "open", outcome: null, turn: open.waitingOn === sideOf(role) ? "mine" : "theirs" }
+    ]
+  })
 }
 
 const agentBodies = (facts: PullFacts): ReadonlyArray<{ readonly body: string; readonly at: string }> => [
@@ -184,7 +197,7 @@ export const cardOf = (facts: PullFacts, desk: Desk, context: Context): Card => 
     agent: context.agent,
     triage: context.triage,
     settled: threads.flatMap((entry) => settledOf(entry.thread, entry.state)),
-    openThreads: Count.make(states.filter((state) => state._tag === "Open" || state._tag === "AtLimit").length),
+    openThreads: Count.make(states.filter((state) => isOpen(state) || isAtLimit(state)).length),
     relations: context.relations,
     checks: facts.checks,
     updatedAt: facts.updatedAt,

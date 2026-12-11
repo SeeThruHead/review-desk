@@ -1,3 +1,4 @@
+import { Data } from "effect"
 import { parseAddress } from "../agents/Address.ts"
 import { type Refusals, isAgentAddress } from "../agents/Directory.ts"
 
@@ -15,9 +16,12 @@ export type Roster = {
 
 export const unknownRoster: Roster = { agents: [], reached: [], complete: false, prefixes: [], refused: new Map() }
 
-export type Holder =
-  | { readonly _tag: "Session"; readonly key: string; readonly session: string }
-  | { readonly _tag: "Pane"; readonly key: string; readonly machine: string | null; readonly pane: string }
+export type Holder = Data.TaggedEnum<{
+  Session: { readonly key: string; readonly session: string }
+  Pane: { readonly key: string; readonly machine: string | null; readonly pane: string }
+}>
+
+export const Holder = Data.taggedEnum<Holder>()
 
 export type Sighting = "present" | "gone" | "unknown"
 
@@ -42,9 +46,10 @@ const paneSighting = (machine: string | null, pane: string, roster: Roster): Sig
 }
 
 export const sightingOf = (holder: Holder, roster: Roster): Sighting =>
-  holder._tag === "Session"
-    ? sessionSighting(holder.session, roster)
-    : paneSighting(holder.machine, holder.pane, roster)
+  Holder.$match(holder, {
+    Session: ({ session }) => sessionSighting(session, roster),
+    Pane: ({ machine, pane }) => paneSighting(machine, pane, roster)
+  })
 
 export type Absence = { readonly missing: ReadonlyMap<string, number>; readonly expired: ReadonlyArray<Holder> }
 

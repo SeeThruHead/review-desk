@@ -1,4 +1,4 @@
-import { Schema } from "effect"
+import { Data, Schema } from "effect"
 import type { AgentTarget } from "./Remote.ts"
 
 export const agentAddressPattern = /^[^/:\s]+\/[^/:\s]+\/[^/:\s]+$/
@@ -74,43 +74,56 @@ export const addressesIn = (wanted: Iterable<string>): ReadonlyArray<string> => 
 
 type Reachable = { readonly name: string; readonly pane: string; readonly machine: string | null }
 
-export type Picked<A> =
-  | { readonly _tag: "One"; readonly agent: A }
-  | { readonly _tag: "None" }
-  | { readonly _tag: "Refused"; readonly reason: string }
+export type Picked<A> = Data.TaggedEnum<{
+  One: { readonly agent: A }
+  None: {}
+  Refused: { readonly reason: string }
+}>
 
 const placeText = (agent: Reachable): string => (agent.machine === null ? agent.pane : `${agent.machine} ${agent.pane}`)
+
+const sharedNameReason = (wanted: string, matches: ReadonlyArray<Reachable>): string =>
+  `${matches.length} agents are called ${wanted} (${matches.map(placeText).join(", ")}); name one by its machine/space/name address`
 
 export const pickAgent = <A extends Reachable>(
   wanted: string,
   agents: ReadonlyArray<A>,
   refused: Refusals
 ): Picked<A> => {
+  const Picked = Data.taggedEnum<Picked<A>>()
   const matches = agents.filter((agent) => agent.name === wanted || agent.pane === wanted)
   const only = matches[0]
   const refusal = refused.get(wanted)
-  if (matches.length > 1)
-    return {
-      _tag: "Refused",
-      reason: `${matches.length} agents are called ${wanted} (${matches.map(placeText).join(", ")}); name one by its machine/space/name address`
-    }
-  if (only !== undefined) return { _tag: "One", agent: only }
-  if (refusal !== undefined) return { _tag: "Refused", reason: refusal.reason }
+  if (matches.length > 1) return Picked.Refused({ reason: sharedNameReason(wanted, matches) })
+  if (only !== undefined) return Picked.One({ agent: only })
+  if (refusal !== undefined) return Picked.Refused({ reason: refusal.reason })
 
-  return { _tag: "None" }
+  return Picked.None()
 }
 
-export type Targeted =
-  | { readonly _tag: "Target"; readonly target: AgentTarget }
-  | { readonly _tag: "Refused"; readonly reason: string }
+export const pickedAgent = <A extends Reachable>(picked: Picked<A>): A | undefined =>
+  Data.taggedEnum<Picked<A>>().$is("One")(picked) ? picked.agent : undefined
 
-export const targetOf = (wanted: string, picked: Picked<Reachable>): Targeted => {
-  if (picked._tag === "Refused") return picked
-  if (picked._tag === "One")
-    return { _tag: "Target", target: { machine: picked.agent.machine, pane: picked.agent.pane } }
+export type Targeted = Data.TaggedEnum<{
+  Target: { readonly target: AgentTarget }
+  Refused: { readonly reason: string }
+}>
 
-  return { _tag: "Target", target: { machine: null, pane: isAgentAddress(wanted) ? reachPane(wanted) : wanted } }
-}
+export const Targeted = Data.taggedEnum<Targeted>()
+
+export const isRefused = Targeted.$is("Refused")
+
+const fallbackTarget = (wanted: string): AgentTarget => ({
+  machine: null,
+  pane: isAgentAddress(wanted) ? reachPane(wanted) : wanted
+})
+
+export const targetOf = (wanted: string, picked: Picked<Reachable>): Targeted =>
+  Data.taggedEnum<Picked<Reachable>>().$match(picked, {
+    Refused: ({ reason }) => Targeted.Refused({ reason }),
+    One: ({ agent }) => Targeted.Target({ target: { machine: agent.machine, pane: agent.pane } }),
+    None: () => Targeted.Target({ target: fallbackTarget(wanted) })
+  })
 
 export const targetFor = (wanted: string, agents: ReadonlyArray<Reachable>, refused: Refusals): Targeted =>
   targetOf(wanted, pickAgent(wanted, agents, refused))

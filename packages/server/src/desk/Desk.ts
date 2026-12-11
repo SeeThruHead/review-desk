@@ -27,7 +27,7 @@ import {
 } from "@review-desk/contract/Ids.ts"
 import { type BranchChange, type SeenBranch, branchChanges } from "@review-desk/domain/Branches.ts"
 import type { IssueFacts, PullFacts, Side, Thread } from "@review-desk/domain/Facts.ts"
-import { threadState } from "@review-desk/domain/Lifecycle.ts"
+import { isAtLimit, threadState } from "@review-desk/domain/Lifecycle.ts"
 import { type KeyParts, keyParts } from "@review-desk/domain/Keys.ts"
 import { issueStamp, markerOf, stamp } from "@review-desk/domain/Protocol.ts"
 import { summaryOf } from "@review-desk/domain/Summary.ts"
@@ -46,14 +46,14 @@ import {
   SubscriptionRef
 } from "effect"
 import { Agents, type LiveAgent, type Roster } from "../agents/Agents.ts"
-import { targetFor } from "../agents/Directory.ts"
+import { isRefused, targetFor } from "../agents/Directory.ts"
 import type { AgentTarget } from "../agents/Remote.ts"
 import { DeskConfig, areaAgent } from "../config/DeskConfig.ts"
 import { type BranchRuns, type ForgeError, Forges } from "../forge/Forge.ts"
 import { Shell } from "../platform/Shell.ts"
 import { DeskRepo } from "../store/DeskRepo.ts"
 import { type Reported, type Watched, branchMessage, watchedBranches } from "./BranchWatch.ts"
-import { type Holder, absences } from "./Gone.ts"
+import { Holder, absences } from "./Gone.ts"
 import { claimId, issuePlan } from "./IssueWatch.ts"
 import { type RepoRef, withDiscovered } from "./Repos.ts"
 import { type Failure, crashed, healthAfter, overdue, starting } from "./Health.ts"
@@ -253,9 +253,14 @@ export class Desk extends Context.Service<
       const missingRef = yield* Ref.make<ReadonlyMap<string, number>>(new Map())
 
       const release = (holder: Holder) => {
-        const who = holder._tag === "Session" ? holder.session : `${holder.pane} on ${holder.machine ?? "this machine"}`
-        const done =
-          holder._tag === "Session" ? repo.releasePull(PrKey.make(holder.key)) : repo.releaseIssues(holder.key)
+        const who = Holder.$match(holder, {
+          Session: ({ session }) => session,
+          Pane: ({ machine, pane }) => `${pane} on ${machine ?? "this machine"}`
+        })
+        const done = Holder.$match(holder, {
+          Session: ({ key }) => repo.releasePull(PrKey.make(key)),
+          Pane: ({ key }) => repo.releaseIssues(key)
+        })
 
         return done.pipe(
           Effect.andThen(
@@ -271,13 +276,10 @@ export class Desk extends Context.Service<
           const records = yield* repo.records
           const watchers = yield* repo.issueClaims
           const holders: ReadonlyArray<Holder> = [
-            ...[...records.claims].map(([key, session]): Holder => ({ _tag: "Session", key, session })),
-            ...watchers.map((watcher): Holder => ({
-              _tag: "Pane",
-              key: watcher.id,
-              machine: watcher.target.machine,
-              pane: watcher.target.pane
-            }))
+            ...[...records.claims].map(([key, session]) => Holder.Session({ key, session })),
+            ...watchers.map((watcher) =>
+              Holder.Pane({ key: watcher.id, machine: watcher.target.machine, pane: watcher.target.pane })
+            )
           ]
           const clock = yield* DateTime.now
           const before = yield* Ref.get(missingRef)
@@ -554,7 +556,7 @@ export class Desk extends Context.Service<
         const found = yield* roster
         const message = role === "author" ? authorBrief(pull, brief) : routingBrief(pull, brief)
         const targeted = targetFor(chosen, found.agents, found.refused)
-        if (targeted._tag === "Refused") return yield* new DeliveryFailed({ key, reason: Text.make(targeted.reason) })
+        if (isRefused(targeted)) return yield* new DeliveryFailed({ key, reason: Text.make(targeted.reason) })
         yield* agents
           .prompt(targeted.target, message)
           .pipe(Effect.mapError((error) => new DeliveryFailed({ key, reason: Text.make(error.message) })))
@@ -633,7 +635,7 @@ export class Desk extends Context.Service<
         const limit = Count.make(config.roundLimit)
         if (side === "reviewer" && round > config.roundLimit)
           return yield* new RoundLimitReached({ key: pull.key, limit })
-        if (thread !== undefined && threadState(thread, config.roundLimit)._tag === "AtLimit")
+        if (thread !== undefined && isAtLimit(threadState(thread, config.roundLimit)))
           return yield* new RoundLimitReached({ key: pull.key, limit })
         const client = forges[pull.forge]
         if (client === null)
@@ -708,7 +710,7 @@ export class Desk extends Context.Service<
       const readAgent = Effect.fn("Desk.readAgent")(function* (agent: string, lines: number) {
         const found = yield* roster
         const targeted = targetFor(agent, found.agents, found.refused)
-        if (targeted._tag === "Refused")
+        if (isRefused(targeted))
           return yield* new AgentUnreadable({ agent: Text.make(agent), reason: Text.make(targeted.reason) })
         const text = yield* agents
           .read(targeted.target, lines)

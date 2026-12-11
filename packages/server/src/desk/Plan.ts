@@ -2,13 +2,13 @@ import type { Agent, Board, Card, Mention, Role, Routing } from "@review-desk/co
 import { type PrKey, SessionName, Text } from "@review-desk/contract/Ids.ts"
 import { type Me, attentionOf, issueMention, pullMention } from "@review-desk/domain/Attention.ts"
 import type { IssueFacts, PullFacts, Side } from "@review-desk/domain/Facts.ts"
-import { cardOf, threadState } from "@review-desk/domain/Lifecycle.ts"
+import { cardOf, isAtLimit, threadState } from "@review-desk/domain/Lifecycle.ts"
 import { markerOf } from "@review-desk/domain/Protocol.ts"
 import { readyOrder, relationsOf } from "@review-desk/domain/Relations.ts"
 import { isTrustedPerson, isTrustedRepo, mayReachAgent } from "@review-desk/domain/Trust.ts"
 import { Option } from "effect"
 import type { LiveAgent } from "../agents/Agents.ts"
-import { type Refusals, pickAgent, targetFor } from "../agents/Directory.ts"
+import { type Refusals, isRefused, pickAgent, pickedAgent, targetFor } from "../agents/Directory.ts"
 import type { AgentTarget } from "../agents/Remote.ts"
 import { type Area, type DeskSettings, areaAgent } from "../config/DeskConfig.ts"
 import type { Records } from "../store/DeskRepo.ts"
@@ -101,11 +101,8 @@ const noRefusals: Refusals = new Map()
 
 const refusalsOf = (input: Inputs): Refusals => input.refused ?? noRefusals
 
-const claimedAgent = (claimed: string, agents: ReadonlyArray<LiveAgent>, refused: Refusals): LiveAgent | undefined => {
-  const picked = pickAgent(claimed, agents, refused)
-
-  return picked._tag === "One" ? picked.agent : undefined
-}
+const claimedAgent = (claimed: string, agents: ReadonlyArray<LiveAgent>, refused: Refusals): LiveAgent | undefined =>
+  pickedAgent(pickAgent(claimed, agents, refused))
 
 export const agentFor = (
   pull: PullFacts,
@@ -177,7 +174,7 @@ export const itemsOf = (pull: PullFacts): ReadonlyArray<Keyed> => [
 const atLimit = (pull: PullFacts, limit: number): ReadonlySet<string> =>
   new Set(
     pull.threads
-      .filter((thread) => threadState(thread, limit)._tag === "AtLimit")
+      .filter((thread) => isAtLimit(threadState(thread, limit)))
       .flatMap((thread) => thread.comments.map((comment) => `t:${comment.id}`))
   )
 
@@ -214,7 +211,7 @@ const routeOf = (input: Inputs, entry: Considered): ReadonlyArray<Route> => {
   if (area === undefined) return []
   const wanted = areaAgent(area)
   const targeted = targetFor(wanted, input.agents, refusalsOf(input))
-  if (targeted._tag === "Refused") return []
+  if (isRefused(targeted)) return []
 
   return [
     {
@@ -351,7 +348,7 @@ const unroutedReason = (input: Inputs, entry: Considered): string | null => {
   if (area === undefined) return null
   const targeted = targetFor(areaAgent(area), input.agents, refusalsOf(input))
 
-  return targeted._tag === "Refused" ? targeted.reason : null
+  return isRefused(targeted) ? targeted.reason : null
 }
 
 const cardFor = (input: Inputs, me: Me, entry: Considered): Card => {

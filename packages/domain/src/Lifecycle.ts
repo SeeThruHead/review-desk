@@ -28,7 +28,7 @@ export const ThreadState = Data.taggedEnum<ThreadState>()
 
 const isOpen = ThreadState.$is("Open")
 
-const isAtLimit = ThreadState.$is("AtLimit")
+export const isAtLimit = ThreadState.$is("AtLimit")
 
 const markersIn = (thread: Thread): ReadonlyArray<Marker> =>
   thread.comments.flatMap((comment) => Option.toArray(markerOf(comment.body)))

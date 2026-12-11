@@ -103,7 +103,7 @@ describe("deciding what a GitHub answer means", () => {
       reason: "HTTP 403"
     })
     expect(verdictOf(answer({ status: 502, body: "" }), now)).toEqual({ _tag: "Failed", reason: "HTTP 502" })
-    expect(verdictOf(answer({ status: 403, body: undefined }), now)).toEqual({ _tag: "Failed", reason: "HTTP 403" })
+    expect(verdictOf(answer({ status: 403, body: null }), now)).toEqual({ _tag: "Failed", reason: "HTTP 403" })
   })
 
   it("throttles on a rate limit error inside a 200, by its type or by its words", () => {

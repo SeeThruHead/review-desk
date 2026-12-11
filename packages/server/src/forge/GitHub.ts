@@ -23,6 +23,7 @@ import {
   stampOf,
   uniqueById,
   unlistedPins,
+  Verdict,
   verdictOf
 } from "./GitHubPoll.ts"
 import { searchesFor, uniqueByNumber } from "./GitHubSearch.ts"
@@ -347,9 +348,9 @@ const budgetOf = (rate: RateLimit | null): Budget | null =>
 const currentRate = (rate: RateLimit | null, nowMillis: number): RateLimit | null =>
   rate !== null && millisOf(rate.resetAt) > nowMillis ? rate : null
 
-const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))
+const decodeJson = Schema.decodeOption(Schema.fromJsonString(Schema.Json))
 
-const bodyOf = (text: string): unknown => Option.getOrElse(decodeJson(text), () => text)
+const bodyOf = (text: string): Schema.Json => Option.getOrElse(decodeJson(text), () => text)
 
 const answerOf = (response: HttpClientResponse.HttpClientResponse, text: string): Answer => ({
   status: response.status,
@@ -468,12 +469,13 @@ export const gitHubClient = Effect.fnUntraced(function* (
       )
     )
     const now = yield* nowMillis
-    const verdict = verdictOf(answerOf(response, text), now)
-    if (verdict._tag === "Throttled") return yield* backOff(verdict.reason, verdict.until)
-    if (verdict._tag === "Failed") return yield* failed({ message: verdict.reason })
-    yield* Ref.set(strikes, 0)
+    const read = yield* Verdict.$match(verdictOf(answerOf(response, text), now), {
+      Throttled: ({ reason, until }) => backOff(reason, until),
+      Failed: ({ reason }) => Effect.fail(failed({ message: reason })),
+      Read: (verdict) => Effect.as(Ref.set(strikes, 0), verdict.data)
+    })
 
-    return yield* Schema.decodeUnknownEffect(data)(verdict.data).pipe(Effect.mapError(failed))
+    return yield* Schema.decodeEffect(data)(read).pipe(Effect.mapError(failed))
   })
 
   const generationOf = Effect.fnUntraced(function* (repo: RepoSlug) {

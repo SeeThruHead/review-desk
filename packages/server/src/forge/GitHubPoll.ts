@@ -1,4 +1,4 @@
-import { Option, Predicate, Schema } from "effect"
+import { Data, Option, Predicate, Schema } from "effect"
 
 export const GraphqlErrors = Schema.Struct({
   errors: Schema.Array(Schema.Struct({ type: Schema.optionalKey(Schema.String), message: Schema.String }))
@@ -15,7 +15,7 @@ const describe = (errors: (typeof GraphqlErrors.Type)["errors"]): GraphqlFailure
     .join("; ")
 })
 
-export const graphqlFailure = (body: unknown): Option.Option<GraphqlFailure> =>
+export const graphqlFailure = (body: Schema.Json): Option.Option<GraphqlFailure> =>
   decodeErrors(body).pipe(
     Option.filter(({ errors }) => errors.length > 0),
     Option.map(({ errors }) => describe(errors))
@@ -96,15 +96,18 @@ export type Answer = {
   readonly remaining: Option.Option<string>
   readonly retryAfter: Option.Option<string>
   readonly reset: Option.Option<string>
-  readonly body: unknown
+  readonly body: Schema.Json
 }
 
 export type Throttle = { readonly reason: string; readonly until: number | null }
 
-export type Verdict =
-  | { readonly _tag: "Read"; readonly data: unknown }
-  | ({ readonly _tag: "Throttled" } & Throttle)
-  | { readonly _tag: "Failed"; readonly reason: string }
+export type Verdict = Data.TaggedEnum<{
+  Read: { readonly data: Schema.Json }
+  Throttled: Throttle
+  Failed: { readonly reason: string }
+}>
+
+export const Verdict = Data.taggedEnum<Verdict>()
 
 const SPENT = "GitHub's rate limit for this account is spent"
 const SECONDARY = "GitHub's secondary rate limit refused the read"
@@ -121,22 +124,23 @@ const untilOf = (answer: Answer, nowMillis: number): number | null => {
   return Option.getOrNull(Option.map(secondsFrom(answer.reset), (seconds) => seconds * 1000))
 }
 
-const encodeJson = Schema.encodeUnknownOption(Schema.fromJsonString(Schema.Unknown))
+const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Json))
 
-const textOf = (body: unknown): string =>
-  Predicate.isString(body) ? body : Option.getOrElse(encodeJson(body), () => "")
+const textOf = (body: Schema.Json): string => (Predicate.isString(body) ? body : encodeJson(body))
 
-const mentionsSecondary = (body: unknown): boolean => /secondary rate limit|abuse/i.test(textOf(body))
+const mentionsSecondary = (body: Schema.Json): boolean => /secondary rate limit|abuse/i.test(textOf(body))
 
-const mentionsRateLimit = (body: unknown): boolean => /rate.?limit/i.test(textOf(body))
+const mentionsRateLimit = (body: Schema.Json): boolean => /rate.?limit/i.test(textOf(body))
 
 const throttleOf = (answer: Answer, nowMillis: number): Throttle => ({
   reason: mentionsSecondary(answer.body) ? SECONDARY : SPENT,
   until: untilOf(answer, nowMillis)
 })
 
-const hasData = (body: unknown): body is { readonly data: unknown } =>
-  Predicate.hasProperty(body, "data") && body.data !== null
+const isJsonObject = Schema.is(Schema.JsonObject)
+
+const dataOf = (body: Schema.Json): Option.Option<Schema.Json> =>
+  isJsonObject(body) ? Option.fromNullishOr(body["data"]) : Option.none()
 
 const refusedForRate = (answer: Answer): boolean => {
   if (answer.status === 429) return true
@@ -151,14 +155,16 @@ export const refusalOf = (answer: Answer, nowMillis: number): Throttle | null =>
 const aboutRate = (failure: GraphqlFailure): boolean => failure.rateLimited || mentionsRateLimit(failure.message)
 
 export const verdictOf = (answer: Answer, nowMillis: number): Verdict => {
-  if (refusedForRate(answer)) return { _tag: "Throttled", ...throttleOf(answer, nowMillis) }
-  if (answer.status >= 300) return { _tag: "Failed", reason: `HTTP ${answer.status}` }
+  if (refusedForRate(answer)) return Verdict.Throttled(throttleOf(answer, nowMillis))
+  if (answer.status >= 300) return Verdict.Failed({ reason: `HTTP ${answer.status}` })
   const failure = graphqlFailure(answer.body)
-  if (Option.exists(failure, aboutRate)) return { _tag: "Throttled", ...throttleOf(answer, nowMillis) }
-  if (Option.isSome(failure)) return { _tag: "Failed", reason: failure.value.message }
-  if (!hasData(answer.body)) return { _tag: "Throttled", reason: EMPTY, until: untilOf(answer, nowMillis) }
+  if (Option.exists(failure, aboutRate)) return Verdict.Throttled(throttleOf(answer, nowMillis))
+  if (Option.isSome(failure)) return Verdict.Failed({ reason: failure.value.message })
 
-  return { _tag: "Read", data: answer.body.data }
+  return Option.match(dataOf(answer.body), {
+    onNone: () => Verdict.Throttled({ reason: EMPTY, until: untilOf(answer, nowMillis) }),
+    onSome: (data) => Verdict.Read({ data })
+  })
 }
 
 const minute = 60 * 1000

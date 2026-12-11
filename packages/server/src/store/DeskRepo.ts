@@ -3,7 +3,7 @@ import { Forge, IsoTime, Login, type PrKey, RepoSlug, SessionName, Text } from "
 import { SeenBranch } from "@review-desk/domain/Branches.ts"
 import type { IssueClaim } from "../desk/IssueWatch.ts"
 import { Context, DateTime, Effect, Layer, Schema } from "effect"
-import { SqlClient } from "effect/sql"
+import { SqlClient, type SqlError } from "effect/sql"
 
 export class DeskRepoError extends Schema.TaggedError<DeskRepoError, { readonly brand: unique symbol }>()(
   "DeskRepoError",
@@ -56,7 +56,7 @@ export type Records = {
   readonly delivered: ReadonlyMap<string, Delivered>
 }
 
-const failed = Effect.mapError((cause: unknown) => new DeskRepoError({ cause }))
+const failed = Effect.mapError((cause: SqlError.SqlError | Schema.SchemaError) => new DeskRepoError({ cause }))
 
 export class DeskRepo extends Context.Service<
   DeskRepo,

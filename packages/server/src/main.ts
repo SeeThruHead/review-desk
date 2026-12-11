@@ -295,14 +295,15 @@ const cli = Command.make("review-desk").pipe(
   Command.withSubcommands([serve, comment, triage, claim, seen, agents, sketchybar, summary])
 )
 
-const messageOf = (cause: Cause.Cause<unknown>): string =>
+const program = cli.pipe(Command.run({ version: packageJson.version }))
+
+const messageOf = (cause: Cause.Cause<Effect.Error<typeof program>>): string =>
   Option.match(Cause.findErrorOption(cause), {
     onNone: () => Cause.pretty(cause),
-    onSome: (error) => (error instanceof Error && error.message.length > 0 ? error.message : Cause.pretty(cause))
+    onSome: (error) => (error.message.length > 0 ? error.message : Cause.pretty(cause))
   })
 
-cli.pipe(
-  Command.run({ version: packageJson.version }),
+program.pipe(
   Effect.tapCause((cause) => (Cause.hasInterruptsOnly(cause) ? Effect.void : Console.error(messageOf(cause)))),
   Effect.provide(BunServices.layer),
   BunRuntime.runMain

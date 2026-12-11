@@ -469,13 +469,13 @@ export const gitHubClient = Effect.fnUntraced(function* (
       )
     )
     const now = yield* nowMillis
-    const read = yield* Verdict.$match(verdictOf(answerOf(response, text), now), {
+    const json = yield* Verdict.$match(verdictOf(answerOf(response, text), now), {
       Throttled: ({ reason, until }) => backOff(reason, until),
       Failed: ({ reason }) => Effect.fail(failed({ message: reason })),
       Read: (verdict) => Effect.as(Ref.set(strikes, 0), verdict.data)
     })
 
-    return yield* Schema.decodeEffect(data)(read).pipe(Effect.mapError(failed))
+    return yield* Schema.decodeEffect(data)(json).pipe(Effect.mapError(failed))
   })
 
   const generationOf = Effect.fnUntraced(function* (repo: RepoSlug) {

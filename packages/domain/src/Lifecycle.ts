@@ -30,6 +30,8 @@ const isOpen = ThreadState.$is("Open")
 
 export const isAtLimit = ThreadState.$is("AtLimit")
 
+const isSettled = ThreadState.$is("Settled")
+
 const markersIn = (thread: Thread): ReadonlyArray<Marker> =>
   thread.comments.flatMap((comment) => Option.toArray(markerOf(comment.body)))
 
@@ -131,9 +133,7 @@ const roundOf = (states: ReadonlyArray<ThreadState>, desk: Desk, role: Role): Ro
 }
 
 const settledOf = (thread: Thread, state: ThreadState): ReadonlyArray<Settled> =>
-  ThreadState.$is("Settled")(state)
-    ? [{ thread: Text.make(thread.path), outcome: state.outcome, note: Text.make(state.note) }]
-    : []
+  isSettled(state) ? [{ thread: Text.make(thread.path), outcome: state.outcome, note: Text.make(state.note) }] : []
 
 const latestText = (thread: Thread): Text =>
   Text.make(excerpt(thread.comments.reduce((_, comment) => comment.body, "")))

@@ -253,13 +253,12 @@ export class Desk extends Context.Service<
       const missingRef = yield* Ref.make<ReadonlyMap<string, number>>(new Map())
 
       const release = (holder: Holder) => {
-        const who = Holder.$match(holder, {
-          Session: ({ session }) => session,
-          Pane: ({ machine, pane }) => `${pane} on ${machine ?? "this machine"}`
-        })
-        const done = Holder.$match(holder, {
-          Session: ({ key }) => repo.releasePull(PrKey.make(key)),
-          Pane: ({ key }) => repo.releaseIssues(key)
+        const { who, done } = Holder.$match(holder, {
+          Session: ({ key, session }) => ({ who: session, done: repo.releasePull(PrKey.make(key)) }),
+          Pane: ({ key, machine, pane }) => ({
+            who: `${pane} on ${machine ?? "this machine"}`,
+            done: repo.releaseIssues(key)
+          })
         })
 
         return done.pipe(

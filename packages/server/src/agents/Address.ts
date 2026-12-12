@@ -1,6 +1,6 @@
 import { Option } from "effect"
 
-export const shippedHostNames = ["herdr", "hc", "cmux", "orca", "rex", "tmux", "claude", "reach"] as const
+export const shippedHostNames = ["herdr", "hc", "cmux", "orca", "rex", "tmux", "claude", "t3", "reach"] as const
 
 export type ShippedHostName = (typeof shippedHostNames)[number]
 
@@ -19,6 +19,7 @@ export const parseAddress = (text: string, prefixes: ReadonlyArray<string>): Add
 }
 
 export type CallerEnv = {
+  readonly t3Thread: Option.Option<string>
   readonly herdrPane: Option.Option<string>
   readonly appTerminal: Option.Option<string>
   readonly cmuxWorkspace: Option.Option<string>
@@ -30,6 +31,7 @@ export type CallerEnv = {
 
 export const callerAddress = (env: CallerEnv): Option.Option<string> =>
   Option.firstSomeOf([
+    Option.map(env.t3Thread, (id) => `t3:${id}`),
     env.herdrPane,
     Option.map(env.appTerminal, (id) => `hc:${id}`),
     Option.map(env.cmuxWorkspace, (id) => `cmux:${id}`),

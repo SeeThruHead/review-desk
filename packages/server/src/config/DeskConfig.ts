@@ -51,6 +51,7 @@ export const DeskSettings = Schema.Struct({
   owners: Schema.optionalKey(Schema.Array(Schema.String)),
   claimGraceMinutes: Schema.optionalKey(Schema.Int),
   hosts: Schema.optionalKey(Schema.Array(Schema.String)),
+  t3Projects: Schema.optionalKey(Schema.Array(Schema.String)),
   plugins: Schema.optionalKey(
     Schema.Array(Schema.Struct({ name: Schema.String, command: Schema.NonEmptyArray(Schema.String) }))
   ),

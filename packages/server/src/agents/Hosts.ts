@@ -5,16 +5,20 @@ import { herdr } from "./hosts/Herdr.ts"
 import { herdrApp } from "./hosts/HerdrApp.ts"
 import { orca } from "./hosts/Orca.ts"
 import { rex } from "./hosts/Rex.ts"
+import { t3Host } from "./hosts/T3.ts"
 import { tmux } from "./hosts/Tmux.ts"
 
-export const shippedHosts = (claudeSessions: string): ReadonlyArray<AgentHost> => [
+export type HostPlaces = { readonly claudeSessions: string; readonly t3Projects: ReadonlyArray<string> }
+
+export const shippedHosts = (places: HostPlaces): ReadonlyArray<AgentHost> => [
   herdr,
   herdrApp,
   cmux,
   orca,
   rex,
   tmux,
-  claudeHost(claudeSessions)
+  claudeHost(places.claudeSessions),
+  t3Host(places.t3Projects)
 ]
 
 export const enabledHosts = (

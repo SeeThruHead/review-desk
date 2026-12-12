@@ -145,7 +145,8 @@ export class Agents extends Context.Service<
       )
       yield* Effect.forEach(plugins.usable, (one) => Effect.logInfo(`loaded the ${one.name} host plugin`))
 
-      const listingHosts = [...shippedHosts(path.join(claudeHome, "sessions")), ...plugins.usable.map(executableHost)]
+      const places = { claudeSessions: path.join(claudeHome, "sessions"), t3Projects: config.t3Projects ?? [] }
+      const listingHosts = [...shippedHosts(places), ...plugins.usable.map(executableHost)]
       const everyHost = [...listingHosts, reach]
       const askedHosts = enabledHosts(listingHosts, config.hosts)
       const prefixes = prefixesOf(everyHost)

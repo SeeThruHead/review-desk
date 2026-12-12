@@ -4,7 +4,7 @@ when: "When a [review-desk] message arrives (a routed review, updates on a pull 
 
 # Review Desk: pull request, CI and issue updates arrive as messages
 
-Review Desk (github.com/SeeThruHead/review-desk, CLI `review-desk`, brew `seethruhead/tap/review-desk`) watches the person's pull requests, the ones they review, the Gitea branches agents push to directly, and the issues agents claim. It types a `[review-desk] ...` message into the terminal of the agent working on it: a Herdr pane, a Herdr app terminal, cmux, Orca, tmux or a Claude Code session. This file owns how agents work with it; skills that touch pull requests point here.
+Review Desk (github.com/SeeThruHead/review-desk, CLI `review-desk`, brew `seethruhead/tap/review-desk`) watches the person's pull requests, the ones they review, the Gitea branches agents push to directly, and the issues agents claim. It types a `[review-desk] ...` message into the terminal of the agent working on it: a T3 Code thread, a Herdr pane, a Herdr app terminal, cmux, Orca, tmux or a Claude Code session. This file owns how agents work with it; skills that touch pull requests point here.
 
 `review-desk summary` prints its counts when the desk is up. If it does not answer, or `review-desk` is not on PATH, everything below is off and the polling a skill describes applies.
 
@@ -14,7 +14,7 @@ Review Desk (github.com/SeeThruHead/review-desk, CLI `review-desk`, brew `seethr
 - The same goes for CI on a Gitea branch you push to directly: push, carry on, and the result arrives as a message. Do not loop on the Actions API.
 - Merge-queue monitoring after the person authorizes a merge stays as the delivery rule describes; the desk stops reporting a pull request once it closes.
 - Claim a pull request whenever your terminal is not already on its branch, so its updates reach you, saying which side you are on: `review-desk claim <forge:owner/repo#n> --as reviewer` (the default) brings replies to your threads and a notice when new commits are pushed; `--as author` brings failed CI runs and the review comments to address. Run it from your terminal. That covers reviewing someone else's pull request from any directory and working one from a checkout on another branch. Your own pull request in its own worktree needs no claim. Claiming posts nothing anywhere.
-- Claims and every other command find your terminal by themselves (`HERDR_PANE_ID`, `HC_TERMINAL_ID`, `CMUX_WORKSPACE_ID`, `ORCA_TERMINAL_HANDLE`, `TMUX_PANE`, or the Claude Code session). `--pane` names another: a Herdr pane id, or `hc:<t>`, `cmux:<id>`, `orca:<id>`, `tmux:<pane>`, `claude:<session>`, or `reach:<machine/space/name>`.
+- Claims and every other command find your terminal by themselves (`T3CODE_THREAD_ID`, `HERDR_PANE_ID`, `HC_TERMINAL_ID`, `CMUX_WORKSPACE_ID`, `ORCA_TERMINAL_HANDLE`, `TMUX_PANE`, or the Claude Code session). `--pane` names another: a Herdr pane id, or `t3:<thread>`, `hc:<t>`, `cmux:<id>`, `orca:<id>`, `tmux:<pane>`, `claude:<session>`, or `reach:<machine/space/name>`.
 
 ## A pull request the desk routed to you
 

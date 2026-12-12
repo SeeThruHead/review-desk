@@ -3,6 +3,7 @@ import { Option } from "effect"
 import { addressText, callerAddress, parseAddress, shippedHostNames } from "./Address.ts"
 
 const none = {
+  t3Thread: Option.none(),
   herdrPane: Option.none(),
   appTerminal: Option.none(),
   cmuxWorkspace: Option.none(),
@@ -22,6 +23,7 @@ describe("where a message for an agent goes", () => {
       id: "session:01/block:02"
     })
     expect(parseAddress("claude:5f1c", shippedHostNames)).toEqual({ host: "claude", id: "5f1c" })
+    expect(parseAddress("t3:mcp:launch:ab", shippedHostNames)).toEqual({ host: "t3", id: "mcp:launch:ab" })
     expect(parseAddress("zellij:main/1", [...shippedHostNames, "zellij"])).toEqual({ host: "zellij", id: "main/1" })
     expect(parseAddress("zellij:main/1", shippedHostNames)).toEqual({ host: "herdr", id: "zellij:main/1" })
   })
@@ -45,6 +47,9 @@ describe("where a message for an agent goes", () => {
     )
     expect(callerAddress({ ...none, tmuxPane: Option.some("%7") })).toEqual(Option.some("tmux:%7"))
     expect(callerAddress({ ...none, claudeSession: Option.some("abc") })).toEqual(Option.some("claude:abc"))
+    expect(
+      callerAddress({ ...none, t3Thread: Option.some("mcp:launch:ab"), claudeSession: Option.some("abc") })
+    ).toEqual(Option.some("t3:mcp:launch:ab"))
     expect(callerAddress(none)).toEqual(Option.none())
   })
 })

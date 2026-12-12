@@ -103,6 +103,7 @@ const callerTerminal = Effect.gen(function* () {
   const rexBlock = yield* envOption("REX_BLOCK")
 
   return callerAddress({
+    t3Thread: yield* envOption("T3CODE_THREAD_ID"),
     herdrPane: yield* envOption("HERDR_PANE_ID"),
     appTerminal: yield* envOption("HC_TERMINAL_ID"),
     cmuxWorkspace: yield* envOption("CMUX_WORKSPACE_ID"),

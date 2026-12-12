@@ -1,6 +1,15 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Ref, Schema } from "effect"
-import { type HostEnv, type Run, agentProgramsWith, bracketed, bufferName, lastLines, statusOf } from "./Host.ts"
+import {
+  type HostEnv,
+  type Run,
+  type Step,
+  agentProgramsWith,
+  bracketed,
+  bufferName,
+  lastLines,
+  statusOf
+} from "./Host.ts"
 import { enabledHosts, prefixesOf, shippedHosts, yieldToTerminals } from "./Hosts.ts"
 import { InboxLine, claudeHost, inboxLine } from "./hosts/Claude.ts"
 import { cmux, cmuxAgent, sidebarFields } from "./hosts/Cmux.ts"
@@ -10,6 +19,7 @@ import { appAgents, connectedMachines, herdrApp } from "./hosts/HerdrApp.ts"
 import { orca, orcaAgents } from "./hosts/Orca.ts"
 import { reach } from "./hosts/Reach.ts"
 import { rex, rexAgent, rexStatus, rexTarget, terminalBlocks } from "./hosts/Rex.ts"
+import { t3Host } from "./hosts/T3.ts"
 import { screenStatus, tmux, tmuxPanes } from "./hosts/Tmux.ts"
 
 const answering =
@@ -39,6 +49,8 @@ const envWith = (run: Run, files: HostEnv["files"] = noFiles): HostEnv => ({
 const json = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 
 const session = (id: string, fields: object) => json({ sessionId: id, cwd: `/w/${id}`, ...fields })
+
+const places = { claudeSessions: "/c", t3Projects: [] }
 
 const spec = (name: string) => ({ name, command: ["/p/x"] as const })
 
@@ -71,15 +83,15 @@ describe("what every host shares", () => {
   })
 
   it("asks every host by default, or only the ones the config names", () => {
-    const hosts = shippedHosts("/c/sessions")
+    const hosts = shippedHosts({ claudeSessions: "/c/sessions", t3Projects: [] })
 
-    expect(prefixesOf(hosts)).toEqual(["herdr", "hc", "cmux", "orca", "rex", "tmux", "claude"])
+    expect(prefixesOf(hosts)).toEqual(["herdr", "hc", "cmux", "orca", "rex", "tmux", "claude", "t3"])
     expect(enabledHosts(hosts, undefined)).toEqual(hosts)
     expect(prefixesOf(enabledHosts(hosts, ["tmux", "claude"]))).toEqual(["tmux", "claude"])
   })
 
   it("leaves out an agent from a yielding host where a terminal agent already works in that folder", () => {
-    const [terminal, claude] = [shippedHosts("/c")[0], shippedHosts("/c")[6]]
+    const [terminal, claude] = [shippedHosts(places)[0], shippedHosts(places)[6]]
     const inPane = { pane: "w1:p1", cwd: "/w/web", status: "idle" as const }
     const sessions = [
       { pane: "claude:s1", cwd: "/w/web", status: "idle" as const },
@@ -516,6 +528,92 @@ describe("Claude Code sessions", () => {
       message: { role: "user", content: "hello" }
     })
   })
+})
+
+const thread = (threadId: string, fields: object) => ({ threadId, title: threadId, status: "completed", ...fields })
+
+const listing = (project: string) => `t3 thread list --project ${project} --json`
+
+describe("T3 Code threads", () => {
+  const web = json([
+    thread("mcp:w1", { status: "running" }),
+    thread("mcp:w2", { title: null }),
+    thread("mcp:w3", { settled: true }),
+    thread("mcp:w4", { archived: true }),
+    thread("workflow:w5", { createdBy: "system" }),
+    thread("mcp:w6", { parentThreadId: "mcp:w1" })
+  ])
+  const t3 = t3Host(["/w/web", "/w/api"])
+
+  it.effect(
+    "lists each project's open top-level threads in its folder, running ones as working, and leaves out settled, archived, workflow and child threads",
+    () =>
+      Effect.gen(function* () {
+        const found = yield* t3.list(
+          envWith(
+            answering(
+              new Map([
+                [listing("/w/web"), web],
+                [listing("/w/api"), json([thread("mcp:a1", {})])]
+              ])
+            )
+          )
+        )
+
+        expect(found).toEqual([
+          { pane: "t3:mcp:w1", cwd: "/w/web", status: "working", name: "mcp:w1" },
+          { pane: "t3:mcp:w2", cwd: "/w/web", status: "idle" },
+          { pane: "t3:mcp:a1", cwd: "/w/api", status: "idle", name: "mcp:a1" }
+        ])
+      })
+  )
+
+  it.effect("keeps the projects that answered when one is not a T3 Code project", () =>
+    Effect.gen(function* () {
+      const found = yield* t3.list(envWith(answering(new Map([[listing("/w/web"), web]]))))
+
+      expect(found.map((agent) => agent.pane)).toEqual(["t3:mcp:w1", "t3:mcp:w2"])
+    })
+  )
+
+  it.effect("does not answer when T3 Code lists nothing at all or the config names no projects", () =>
+    Effect.gen(function* () {
+      const none = envWith(answering(new Map()))
+      const silent = yield* Effect.flip(t3.list(none))
+      const unconfigured = yield* Effect.flip(t3Host([]).list(none))
+
+      expect(silent).toEqual({ message: "T3 Code listed no threads for any project the config names" })
+      expect(unconfigured).toEqual({ message: "the config names no T3 Code projects (t3Projects)" })
+    })
+  )
+
+  it.effect("sends a message on stdin, so the thread gets it as its next turn", () =>
+    Effect.gen(function* () {
+      const sent = yield* Ref.make<ReadonlyArray<Step>>([])
+      const run: Run = (step) =>
+        Effect.as(
+          Ref.update(sent, (steps) => [...steps, step]),
+          ""
+        )
+
+      yield* t3.send(envWith(run), { id: "mcp:w1", machine: null }, "[review-desk] hi")
+      const steps = yield* Ref.get(sent)
+
+      expect(steps).toEqual([{ command: "t3", args: ["thread", "send", "mcp:w1", "-"], stdin: "[review-desk] hi" }])
+    })
+  )
+
+  it.effect("reads the end of a thread's latest messages", () =>
+    Effect.gen(function* () {
+      const text = yield* t3.read(
+        envWith(answering(new Map([["t3 thread show mcp:w1 --messages 3", "one\ntwo\nthree\n"]]))),
+        { id: "mcp:w1", machine: null },
+        2
+      )
+
+      expect(text).toBe("two\nthree")
+    })
+  )
 })
 
 describe("a host plugin someone drops in", () => {

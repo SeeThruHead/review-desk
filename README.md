@@ -19,7 +19,7 @@ The board's sections are Reviewing, Your pull requests, Mentions and History. Th
 
 It works with people who run prwatch or nothing at all: those comments are treated as a person's.
 
-## Install (macOS, Apple silicon)
+## Install (macOS on Apple silicon, Linux x64)
 
 ```sh
 brew install seethruhead/tap/review-desk
@@ -27,7 +27,7 @@ mkdir -p ~/.review-desk && cp "$(brew --prefix review-desk)/share/review-desk/co
 brew services start review-desk
 ```
 
-The service runs the menu bar tray, which starts and restarts the server. Open http://127.0.0.1:4790. It needs `gh` logged in for GitHub.
+On macOS the service runs the menu bar tray, which starts and restarts the server. On Linux it is a systemd user service that runs `review-desk serve` directly; there is no tray. Open http://127.0.0.1:4790. It needs `gh` logged in for GitHub.
 
 ## Where your agents can run
 

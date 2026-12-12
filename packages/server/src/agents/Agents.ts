@@ -1,5 +1,5 @@
 import { SessionName } from "@review-desk/contract/Ids.ts"
-import { Config, Context, Effect, FileSystem, Layer, Option, Path, Schema } from "effect"
+import { Clock, Config, Context, Effect, FileSystem, Layer, Option, Path, Ref, Schema } from "effect"
 import { createConnection } from "node:net"
 import { DeskConfig } from "../config/DeskConfig.ts"
 import { Shell } from "../platform/Shell.ts"
@@ -11,12 +11,14 @@ import {
   type Failure,
   type Files,
   type Found,
+  type Relist,
   type HostEnv,
   type Run,
   type Status,
   agentProgramsWith,
   decodeJson
 } from "./Host.ts"
+import { type Listing, listingOf, missed, relistDue, unanswered } from "./Listing.ts"
 import { enabledHosts, prefixesOf, shippedHosts, yieldToTerminals } from "./Hosts.ts"
 import { type PluginSpec, executableHost, pluginFile, usablePlugins } from "./hosts/Executable.ts"
 import { herdrAgents, herdrFound } from "./hosts/Herdr.ts"
@@ -158,12 +160,52 @@ export class Agents extends Context.Service<
           Effect.option
         )
 
-      const ask = (host: AgentHost) =>
+      const listNow = (host: AgentHost) =>
         host.list(env).pipe(
           Effect.tapError((error) => Effect.logDebug(`${host.title} did not answer: ${error.message}`)),
-          Effect.option,
+          Effect.option
+        )
+
+      const listingsRef = yield* Ref.make<ReadonlyMap<string, Listing>>(new Map())
+
+      const keepListing = (host: AgentHost, listing: Listing) =>
+        Ref.update(listingsRef, (all) => new Map([...all, [host.name, listing]]))
+
+      const relisted = Effect.fnUntraced(function* (host: AgentHost, before: Listing | undefined) {
+        const found = yield* listNow(host)
+        const nowMillis = yield* Clock.currentTimeMillis
+        const listing = Option.match(found, {
+          onNone: () => unanswered(before, nowMillis),
+          onSome: (agents) => listingOf(agents, nowMillis)
+        })
+        yield* keepListing(host, listing)
+
+        return listing
+      })
+
+      const listLazily = Effect.fnUntraced(function* (host: AgentHost, relist: Relist, wanted: ReadonlyArray<string>) {
+        const before = (yield* Ref.get(listingsRef)).get(host.name)
+        const nowMillis = yield* Clock.currentTimeMillis
+        const due = relistDue({ listing: before, nowMillis, relist, host: host.name, wanted })
+        const listing = yield* Option.match(
+          Option.filter(Option.fromNullishOr(before), () => !due),
+          { onNone: () => relisted(host, before), onSome: Effect.succeed }
+        )
+
+        return listing.answered ? Option.some(listing.found) : Option.none()
+      })
+
+      const ask = (host: AgentHost, wanted: ReadonlyArray<string>) =>
+        (host.relist === undefined ? listNow(host) : listLazily(host, host.relist, wanted)).pipe(
           Effect.map((found): Asked => ({ host, found }))
         )
+
+      const markMissed = (host: AgentHost) =>
+        Ref.update(listingsRef, (all) => {
+          const listing = all.get(host.name)
+
+          return listing === undefined ? all : new Map([...all, [host.name, missed(listing)]])
+        })
 
       const locateHere = Effect.fnUntraced(function* (found: Found) {
         const [branch, remote] = yield* Effect.all(
@@ -174,8 +216,8 @@ export class Agents extends Context.Service<
         return shape(found, hostOf(found.pane), null, { branch, remote })
       })
 
-      const here = Effect.gen(function* () {
-        const asked = yield* Effect.forEach(askedHosts, ask, { concurrency: 6 })
+      const here = Effect.fnUntraced(function* (wanted: ReadonlyArray<string>) {
+        const asked = yield* Effect.forEach(askedHosts, (host) => ask(host, wanted), { concurrency: 6 })
         const answered = asked.flatMap((one) =>
           Option.isSome(one.found) ? [{ host: one.host, agents: one.found.value }] : []
         )
@@ -250,8 +292,10 @@ export class Agents extends Context.Service<
         )
       }
 
-      const roster = (wanted: Iterable<string>) =>
-        Effect.all([here, elsewhere, appElsewhere, addressed(wanted)], { concurrency: 4 }).pipe(
+      const roster = (wanted: Iterable<string>) => {
+        const names = [...wanted]
+
+        return Effect.all([here(names), elsewhere, appElsewhere, addressed(names)], { concurrency: 4 }).pipe(
           Effect.map(([local, remote, inApps, byAddress]): Roster => {
             const heard = [...remote, ...inApps.heard]
 
@@ -269,6 +313,7 @@ export class Agents extends Context.Service<
           }),
           Effect.withSpan("Agents.roster")
         )
+      }
 
       const list = Effect.map(roster([]), (found) => found.agents)
 
@@ -284,7 +329,10 @@ export class Agents extends Context.Service<
       const prompt = Effect.fn("Agents.prompt")(function* (target: AgentTarget, text: string) {
         yield* Effect.annotateCurrentSpan("agent", target.pane)
         const found = yield* hostFor(target).pipe(Effect.mapError(failed(target)))
-        yield* found.host.send(env, found.target, text).pipe(Effect.mapError(failed(target)))
+        yield* found.host.send(env, found.target, text).pipe(
+          Effect.tapError(() => markMissed(found.host)),
+          Effect.mapError(failed(target))
+        )
       })
 
       const read = Effect.fn("Agents.read")(function* (target: AgentTarget, lines: number) {

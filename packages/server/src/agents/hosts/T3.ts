@@ -65,6 +65,7 @@ export const t3Host = (projects: ReadonlyArray<string>): AgentHost => ({
   name: "t3",
   title: "T3 Code",
   yieldsToTerminals: false,
+  relist: { staleAfterMillis: 30 * 60_000, demandAfterMillis: 3 * 60_000 },
   list: (env) => threadsIn(env, projects),
   send: (env, target, text) =>
     Effect.asVoid(env.run({ command: "t3", args: ["thread", "send", target.id, "-"], stdin: text })),

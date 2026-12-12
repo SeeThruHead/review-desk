@@ -42,7 +42,7 @@ Herdr is optional. Every terminal host below is built in and on by default: each
 | Orca | `orca terminal list --json` | `orca terminal send --enter` | not reported |
 | Rex | blocks running a known agent program | one bracketed paste with `rex send`, then Enter | the program's own status report (OSC 7501) |
 | Claude Code | sessions with an inbox and no terminal of their own | the session's inbox | the session's status |
-| T3 Code | `t3 thread list --json` for each folder in the config's `t3Projects`; settled, archived, workflow and child threads are left out | `t3 thread send` (a busy thread gets it as its next turn, a finished one wakes) | the thread's run: running is working, anything else idle |
+| T3 Code | `t3 thread list --json` for each folder in the config's `t3Projects`; settled, archived, workflow and child threads are left out. Listed at start, then only when a claimed thread is missing or a message to one fails (at most every 3 minutes), and every 30 minutes | `t3 thread send` (a busy thread gets it as its next turn, a finished one wakes) | the thread's run: running is working, anything else idle |
 
 Any other host can be added without changing the desk: drop an executable that answers `list`, `send` and `read` into `~/.review-desk/plugins/`. [docs/host-plugins.md](docs/host-plugins.md) has the contract and a working example; the hosts above are built on the same contract.
 

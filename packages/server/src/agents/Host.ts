@@ -35,10 +35,13 @@ export type HostEnv = {
 
 export type Target = { readonly id: string; readonly machine: string | null }
 
+export type Relist = { readonly staleAfterMillis: number; readonly demandAfterMillis: number }
+
 export type AgentHost = {
   readonly name: string
   readonly title: string
   readonly yieldsToTerminals: boolean
+  readonly relist?: Relist
   readonly list: (env: HostEnv) => Effect.Effect<ReadonlyArray<Found>, Failure>
   readonly send: (env: HostEnv, target: Target, text: string) => Effect.Effect<void, Failure>
   readonly read: (env: HostEnv, target: Target, lines: number) => Effect.Effect<string, Failure>

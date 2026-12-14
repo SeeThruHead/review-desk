@@ -1,5 +1,7 @@
 pre-commit:
   commands:
+    gitleaks:
+      run: gitleaks git --pre-commit --staged --redact --no-banner --config .gitleaks.toml
     affected:
       run: bun run moon run :typecheck :lint :format --affected --concurrency 1
 

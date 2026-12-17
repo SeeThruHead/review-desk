@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Option } from "effect"
-import { locateScript, parseLocations } from "./Remote.ts"
+import { locateScript, onSeat, parseLocations } from "./Remote.ts"
 
 describe("finding agents' checkouts on another machine", () => {
   it("asks for every checkout's branch and remote in one shell command, quoting each path", () => {
@@ -21,5 +21,19 @@ describe("finding agents' checkouts on another machine", () => {
     expect(found.get("/nonexistent")).toEqual({ branch: Option.none(), remote: Option.none() })
     expect(found.get("/half")).toEqual({ branch: Option.some("main"), remote: Option.none() })
     expect(found.size).toBe(3)
+  })
+})
+
+describe("running a host's command on another machine", () => {
+  it("runs it through sth-seat as a program and its arguments, passing input only when the command has some", () => {
+    expect(onSeat("devbox", { command: "t3", args: ["thread", "show", "mcp:w1"] })).toEqual({
+      command: "sth-seat",
+      args: ["run", "devbox", "-n", "--", "t3", "thread", "show", "mcp:w1"]
+    })
+    expect(onSeat("devbox", { command: "t3", args: ["thread", "send", "mcp:w1", "-"], stdin: "hi" })).toEqual({
+      command: "sth-seat",
+      args: ["run", "devbox", "--", "t3", "thread", "send", "mcp:w1", "-"],
+      stdin: "hi"
+    })
   })
 })

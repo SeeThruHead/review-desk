@@ -5,7 +5,6 @@ import { DeskConfig } from "../config/DeskConfig.ts"
 import { Shell } from "../platform/Shell.ts"
 import { type Roster as Sightings, placeOf } from "../desk/Gone.ts"
 import { parseAddress } from "./Address.ts"
-import { type Directed, addressesIn, directed, unavailable } from "./Directory.ts"
 import {
   type AgentHost,
   type Failure,
@@ -15,16 +14,13 @@ import {
   type HostEnv,
   type Run,
   type Status,
-  agentProgramsWith,
-  decodeJson
+  agentProgramsWith
 } from "./Host.ts"
 import { type Listing, listingOf, missed, relistDue, unanswered } from "./Listing.ts"
-import { enabledHosts, prefixesOf, shippedHosts, yieldToTerminals } from "./Hosts.ts"
+import { type HostAnswer, type HostedAgent, enabledHosts, prefixesOf, shippedHosts, yieldToTerminals } from "./Hosts.ts"
 import { type PluginSpec, executableHost, pluginFile, usablePlugins } from "./hosts/Executable.ts"
-import { herdrAgents, herdrFound } from "./hosts/Herdr.ts"
-import { AppMachines, AppTerminals, appAgents, connectedMachines } from "./hosts/HerdrApp.ts"
-import { reach, reachDirectory, reachFound } from "./hosts/Reach.ts"
-import { type AgentTarget, type Location, locateScript, parseLocations } from "./Remote.ts"
+import { t3Host } from "./hosts/T3.ts"
+import { type AgentTarget, type Location, type Machine, locateScript, parseLocations, runOnSeat } from "./Remote.ts"
 
 export type LiveAgent = {
   readonly name: SessionName
@@ -97,9 +93,22 @@ const failed = (target: AgentTarget) => (error: Failure) =>
 const unreadable = (target: AgentTarget) => (error: Failure) =>
   new ReadFailed({ agent: target.pane, reason: error.message })
 
-type Heard = { readonly place: string; readonly agents: ReadonlyArray<LiveAgent> | null }
+type Place = { readonly label: string | null; readonly env: HostEnv; readonly hosts: ReadonlyArray<AgentHost> }
+
+type MachinePlace = Place & { readonly machine: Machine }
 
 type Asked = { readonly host: AgentHost; readonly found: Option.Option<ReadonlyArray<Found>> }
+
+type Heard = { readonly agents: ReadonlyArray<LiveAgent>; readonly reached: ReadonlyArray<string> }
+
+const nowhere: Location = { branch: Option.none(), remote: Option.none() }
+
+const answersOf = (asked: ReadonlyArray<Asked>): ReadonlyArray<HostAnswer> =>
+  asked.flatMap((one) => (Option.isSome(one.found) ? [{ host: one.host, agents: one.found.value }] : []))
+
+const cwdsOf = (agents: ReadonlyArray<HostedAgent>): ReadonlyArray<string> => [
+  ...new Set(agents.map((agent) => agent.found.cwd))
+]
 
 export type Roster = Omit<Sightings, "agents"> & { readonly agents: ReadonlyArray<LiveAgent> }
 
@@ -148,11 +157,16 @@ export class Agents extends Context.Service<
       yield* Effect.forEach(plugins.usable, (one) => Effect.logInfo(`loaded the ${one.name} host plugin`))
 
       const places = { claudeSessions: path.join(claudeHome, "sessions"), t3Projects: config.t3Projects ?? [] }
-      const listingHosts = [...shippedHosts(places), ...plugins.usable.map(executableHost)]
-      const everyHost = [...listingHosts, reach]
-      const askedHosts = enabledHosts(listingHosts, config.hosts)
+      const everyHost = [...shippedHosts(places), ...plugins.usable.map(executableHost)]
+      const askedHosts = enabledHosts(everyHost, config.hosts)
       const prefixes = prefixesOf(everyHost)
-      const hostOf = (pane: string) => parseAddress(pane, prefixes).host
+      const thisMachine: Place = { label: null, env, hosts: everyHost }
+      const otherMachines: ReadonlyArray<MachinePlace> = (config.machines ?? []).map((machine) => ({
+        label: machine.label,
+        machine,
+        env: { ...env, run: runOnSeat(machine.seat, run) },
+        hosts: [t3Host(machine.t3Projects)]
+      }))
 
       const git = (cwd: string, args: ReadonlyArray<string>) =>
         shell.run("git", ["-C", cwd, ...args]).pipe(
@@ -160,155 +174,132 @@ export class Agents extends Context.Service<
           Effect.option
         )
 
-      const listNow = (host: AgentHost) =>
-        host.list(env).pipe(
-          Effect.tapError((error) => Effect.logDebug(`${host.title} did not answer: ${error.message}`)),
+      const listNow = (place: Place, host: AgentHost) =>
+        host.list(place.env).pipe(
+          Effect.tapError((error) =>
+            Effect.logDebug(`${host.title} on ${place.label ?? "this machine"} did not answer: ${error.message}`)
+          ),
           Effect.option
         )
 
       const listingsRef = yield* Ref.make<ReadonlyMap<string, Listing>>(new Map())
 
-      const keepListing = (host: AgentHost, listing: Listing) =>
-        Ref.update(listingsRef, (all) => new Map([...all, [host.name, listing]]))
+      const listingKey = (place: Place, host: AgentHost) => placeOf(place.label, host.name)
 
-      const relisted = Effect.fnUntraced(function* (host: AgentHost, before: Listing | undefined) {
-        const found = yield* listNow(host)
+      const keepListing = (key: string, listing: Listing) =>
+        Ref.update(listingsRef, (all) => new Map([...all, [key, listing]]))
+
+      const relisted = Effect.fnUntraced(function* (place: Place, host: AgentHost, before: Listing | undefined) {
+        const found = yield* listNow(place, host)
         const nowMillis = yield* Clock.currentTimeMillis
         const listing = Option.match(found, {
           onNone: () => unanswered(before, nowMillis),
           onSome: (agents) => listingOf(agents, nowMillis)
         })
-        yield* keepListing(host, listing)
+        yield* keepListing(listingKey(place, host), listing)
 
         return listing
       })
 
-      const listLazily = Effect.fnUntraced(function* (host: AgentHost, relist: Relist, wanted: ReadonlyArray<string>) {
-        const before = (yield* Ref.get(listingsRef)).get(host.name)
+      const listLazily = Effect.fnUntraced(function* (input: {
+        readonly place: Place
+        readonly host: AgentHost
+        readonly relist: Relist
+        readonly wanted: ReadonlyArray<string>
+      }) {
+        const before = (yield* Ref.get(listingsRef)).get(listingKey(input.place, input.host))
         const nowMillis = yield* Clock.currentTimeMillis
-        const due = relistDue({ listing: before, nowMillis, relist, host: host.name, wanted })
+        const due = relistDue({
+          listing: before,
+          nowMillis,
+          relist: input.relist,
+          host: input.host.name,
+          wanted: input.wanted
+        })
         const listing = yield* Option.match(
           Option.filter(Option.fromNullishOr(before), () => !due),
-          { onNone: () => relisted(host, before), onSome: Effect.succeed }
+          { onNone: () => relisted(input.place, input.host, before), onSome: Effect.succeed }
         )
 
         return listing.answered ? Option.some(listing.found) : Option.none()
       })
 
-      const ask = (host: AgentHost, wanted: ReadonlyArray<string>) =>
-        (host.relist === undefined ? listNow(host) : listLazily(host, host.relist, wanted)).pipe(
-          Effect.map((found): Asked => ({ host, found }))
-        )
+      const ask = (place: Place, wanted: ReadonlyArray<string>) => (host: AgentHost) =>
+        (host.relist === undefined
+          ? listNow(place, host)
+          : listLazily({ place, host, relist: host.relist, wanted })
+        ).pipe(Effect.map((found): Asked => ({ host, found })))
 
-      const markMissed = (host: AgentHost) =>
+      const answersIn = (place: Place, hosts: ReadonlyArray<AgentHost>, wanted: ReadonlyArray<string>) =>
+        Effect.map(Effect.forEach(hosts, ask(place, wanted), { concurrency: 6 }), answersOf)
+
+      const markMissed = (place: Place, host: AgentHost) =>
         Ref.update(listingsRef, (all) => {
-          const listing = all.get(host.name)
+          const key = listingKey(place, host)
+          const listing = all.get(key)
 
-          return listing === undefined ? all : new Map([...all, [host.name, missed(listing)]])
+          return listing === undefined ? all : new Map([...all, [key, missed(listing)]])
         })
 
-      const locateHere = Effect.fnUntraced(function* (found: Found) {
+      const locateHere = Effect.fnUntraced(function* (agent: HostedAgent) {
         const [branch, remote] = yield* Effect.all(
-          [git(found.cwd, ["rev-parse", "--abbrev-ref", "HEAD"]), git(found.cwd, ["remote", "get-url", "origin"])],
+          [
+            git(agent.found.cwd, ["rev-parse", "--abbrev-ref", "HEAD"]),
+            git(agent.found.cwd, ["remote", "get-url", "origin"])
+          ],
           { concurrency: 2 }
         )
 
-        return shape(found, hostOf(found.pane), null, { branch, remote })
+        return shape(agent.found, agent.host, null, { branch, remote })
       })
 
       const here = Effect.fnUntraced(function* (wanted: ReadonlyArray<string>) {
-        const asked = yield* Effect.forEach(askedHosts, (host) => ask(host, wanted), { concurrency: 6 })
-        const answered = asked.flatMap((one) =>
-          Option.isSome(one.found) ? [{ host: one.host, agents: one.found.value }] : []
-        )
+        const answered = yield* answersIn(thisMachine, askedHosts, wanted)
         const agents = yield* Effect.forEach(yieldToTerminals(answered), locateHere, { concurrency: 4 })
 
         return { agents, reached: answered.map((one) => placeOf(null, one.host.name)) }
       })
 
-      const nowhere: Location = { branch: Option.none(), remote: Option.none() }
-
-      const there = Effect.fnUntraced(function* (machine: { readonly label: string; readonly seat: string }) {
-        const agents = yield* herdrAgents(run, machine.label)
-        const cwds = [...new Set(agents.map((agent) => agent.cwd))]
-        const found = yield* shell.run("sth-seat", ["run", machine.seat, "-n", "--", locateScript(cwds)])
-        const where = parseLocations(found)
-
-        return agents.map((agent) => shape(herdrFound(agent), "herdr", machine.label, where.get(agent.cwd) ?? nowhere))
-      })
-
-      const elsewhere = Effect.forEach(
-        config.machines ?? [],
-        (machine) =>
-          there(machine).pipe(
-            Effect.tapError((error) => Effect.logWarning(`agents on ${machine.label}: ${error.message}`)),
-            Effect.map((agents): Heard => ({ place: placeOf(machine.label, "herdr"), agents })),
-            Effect.orElseSucceed((): Heard => ({ place: placeOf(machine.label, "herdr"), agents: null }))
-          ),
-        { concurrency: 2 }
-      )
-
-      const locateOn = (machine: string, cwds: ReadonlyArray<string>) =>
+      const locateOn = (machine: Machine, cwds: ReadonlyArray<string>) =>
         cwds.length === 0
           ? Effect.succeed("")
-          : shell.run("hc", ["exec", "--on", machine, "sh", "-c", locateScript(cwds)])
+          : shell.run("sth-seat", ["run", machine.seat, "-n", "--", locateScript(cwds)])
 
-      const appThere = Effect.fnUntraced(function* (machine: string) {
-        const { terminals: listed } = yield* shell
-          .run("hc", ["exec", "--on", machine, "hc", "ls", "--json"])
-          .pipe(decodeJson(AppTerminals))
-        const found = appAgents(listed, machine)
-        const located = yield* locateOn(machine, [...new Set(found.map((agent) => agent.cwd))])
-        const where = parseLocations(located)
+      const there = Effect.fnUntraced(function* (place: MachinePlace, wanted: ReadonlyArray<string>) {
+        const answered = yield* answersIn(place, place.hosts, wanted)
+        if (answered.length === 0) return yield* Effect.fail({ message: "no terminal host answered there" })
+        const hosted = yieldToTerminals(answered)
+        const where = yield* Effect.map(locateOn(place.machine, cwdsOf(hosted)), parseLocations)
 
-        return found.map((agent) => shape(agent, "hc", machine, where.get(agent.cwd) ?? nowhere))
+        return {
+          agents: hosted.map((agent) =>
+            shape(agent.found, agent.host, place.label, where.get(agent.found.cwd) ?? nowhere)
+          ),
+          reached: answered.map((one) => placeOf(place.label, one.host.name))
+        }
       })
 
-      const appMachine = (machine: string) =>
-        appThere(machine).pipe(
-          Effect.tapError((error) => Effect.logWarning(`app agents on ${machine}: ${error.message}`)),
-          Effect.map((agents): Heard => ({ place: placeOf(machine, "hc"), agents })),
-          Effect.orElseSucceed((): Heard => ({ place: placeOf(machine, "hc"), agents: null }))
+      const heardFrom = (wanted: ReadonlyArray<string>) => (place: MachinePlace) =>
+        there(place, wanted).pipe(
+          Effect.tapError((error) => Effect.logWarning(`agents on ${place.label}: ${error.message}`)),
+          Effect.option
         )
 
-      const appElsewhere = askedHosts.some((host) => host.name === "hc")
-        ? shell.run("hc", ["machine", "ls"]).pipe(
-            decodeJson(AppMachines),
-            Effect.map(({ machines }) => connectedMachines(machines)),
-            Effect.flatMap((machines) => Effect.forEach(machines, appMachine, { concurrency: 2 })),
-            Effect.map((heard) => ({ listed: true, heard })),
-            Effect.orElseSucceed(() => ({ listed: false, heard: [] }))
-          )
-        : Effect.succeed({ listed: true, heard: [] })
-
-      const addressed = (wanted: Iterable<string>) => {
-        const addresses = addressesIn(wanted)
-        if (addresses.length === 0) return Effect.succeed<Directed>(directed([], []))
-
-        return reachDirectory(run).pipe(
-          Effect.map(({ agents }) => directed(addresses, agents)),
-          Effect.tapError((error) => Effect.logWarning(`reach did not answer: ${error.message}`)),
-          Effect.orElseSucceed(() => unavailable(addresses, "reach is not installed or did not answer"))
-        )
-      }
+      const elsewhere = (wanted: ReadonlyArray<string>) =>
+        Effect.forEach(otherMachines, heardFrom(wanted), { concurrency: 2 })
 
       const roster = (wanted: Iterable<string>) => {
         const names = [...wanted]
 
-        return Effect.all([here(names), elsewhere, appElsewhere, addressed(names)], { concurrency: 4 }).pipe(
-          Effect.map(([local, remote, inApps, byAddress]): Roster => {
-            const heard = [...remote, ...inApps.heard]
+        return Effect.all([here(names), elsewhere(names)], { concurrency: 2 }).pipe(
+          Effect.map(([local, remote]): Roster => {
+            const heard: ReadonlyArray<Heard> = [local, ...remote.flatMap(Option.toArray)]
 
             return {
-              agents: [
-                ...local.agents,
-                ...heard.flatMap((one) => one.agents ?? []),
-                ...byAddress.found.map((agent) => shape(reachFound(agent), "reach", null, nowhere))
-              ],
-              reached: [...local.reached, ...heard.flatMap((one) => (one.agents === null ? [] : [one.place]))],
-              complete: inApps.listed && heard.every((one) => one.agents !== null),
-              prefixes,
-              refused: byAddress.refused
+              agents: heard.flatMap((one) => one.agents),
+              reached: heard.flatMap((one) => one.reached),
+              complete: remote.every(Option.isSome),
+              prefixes
             }
           }),
           Effect.withSpan("Agents.roster")
@@ -317,20 +308,30 @@ export class Agents extends Context.Service<
 
       const list = Effect.map(roster([]), (found) => found.agents)
 
-      const hostFor = (target: AgentTarget) => {
-        const address = parseAddress(target.pane, prefixes)
-        const host = everyHost.find((one) => one.name === address.host)
+      const placeFor = (label: string | null): Effect.Effect<Place, Failure> =>
+        label === null
+          ? Effect.succeed(thisMachine)
+          : Effect.fromOption(Option.fromUndefinedOr(otherMachines.find((place) => place.label === label))).pipe(
+              Effect.mapError(() => ({ message: `the config's machines name no ${label}` }))
+            )
 
-        return host === undefined
-          ? Effect.fail({ message: `no host is named ${address.host}` })
-          : Effect.succeed({ host, target: { id: address.id, machine: target.machine } })
-      }
+      const hostFor = Effect.fnUntraced(function* (target: AgentTarget) {
+        const place = yield* placeFor(target.machine)
+        const address = yield* Effect.fromOption(parseAddress(target.pane, prefixes)).pipe(
+          Effect.mapError(() => ({ message: `${target.pane} names no terminal host this desk knows` }))
+        )
+        const host = yield* Effect.fromOption(
+          Option.fromUndefinedOr(place.hosts.find((one) => one.name === address.host))
+        ).pipe(Effect.mapError(() => ({ message: `no ${address.host} host on ${place.label ?? "this machine"}` })))
+
+        return { place, host, target: { id: address.id, machine: target.machine } }
+      })
 
       const prompt = Effect.fn("Agents.prompt")(function* (target: AgentTarget, text: string) {
         yield* Effect.annotateCurrentSpan("agent", target.pane)
         const found = yield* hostFor(target).pipe(Effect.mapError(failed(target)))
-        yield* found.host.send(env, found.target, text).pipe(
-          Effect.tapError(() => markMissed(found.host)),
+        yield* found.host.send(found.place.env, found.target, text).pipe(
+          Effect.tapError(() => markMissed(found.place, found.host)),
           Effect.mapError(failed(target))
         )
       })
@@ -338,7 +339,7 @@ export class Agents extends Context.Service<
       const read = Effect.fn("Agents.read")(function* (target: AgentTarget, lines: number) {
         const found = yield* hostFor(target).pipe(Effect.mapError(unreadable(target)))
 
-        return yield* found.host.read(env, found.target, lines).pipe(Effect.mapError(unreadable(target)))
+        return yield* found.host.read(found.place.env, found.target, lines).pipe(Effect.mapError(unreadable(target)))
       })
 
       return Agents.of({ list, roster, prompt, read })

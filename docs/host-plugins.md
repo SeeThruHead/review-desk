@@ -8,8 +8,7 @@ All of them are on by default. Each poll the desk asks every host; one that is n
 
 | Host | Name (address prefix) | Source |
 | --- | --- | --- |
-| Herdr TUI | `herdr` (no prefix: a pane id as it is) | `packages/server/src/agents/hosts/Herdr.ts` |
-| Herdr app | `hc` | `hosts/HerdrApp.ts` |
+| T3 Code | `t3` | `packages/server/src/agents/hosts/T3.ts` |
 | cmux | `cmux` | `hosts/Cmux.ts` |
 | Orca | `orca` | `hosts/Orca.ts` |
 | Rex | `rex` | `hosts/Rex.ts` |
@@ -42,7 +41,7 @@ Print the agents as JSON on stdout and exit 0:
 - `cwd`: the folder the agent works in. The desk reads its branch and remote from there to route pull requests to it.
 - `status` (optional): `idle`, `working`, `blocked` (waiting on a person) or `unknown`, the default.
 - `name` (optional): a name areas and `--session` can use instead of the address.
-- `space` and `address` (optional): read by [reach](https://github.com/SeeThruHead/reach), which loads the same plugins, to give the agent a stable `machine/space/name` address. Areas then name the agent by that address and the desk reaches it through reach.
+- `space` and `address` (optional): accepted for other tools that load the same plugins; the desk ignores them.
 
 Exit non-zero, or print something that is not this JSON, when the host cannot be reached. That counts as "did not answer": nothing is released. An empty list means the host answered and has no agents, so claims held by its agents start counting toward release.
 

@@ -38,8 +38,8 @@ const empty: Records = {
 const agent = (name: string, branch: string, working = false): LiveAgent => ({
   name: SessionName.make(name),
   machine: null,
-  host: "herdr",
-  pane: `w1:${name}`,
+  host: "t3",
+  pane: `t3:${name}`,
   cwd: `/work/${name}`,
   status: working ? "working" : "idle",
   working,
@@ -82,39 +82,12 @@ describe("routing review requests to an agent", () => {
     expect(steps.cards.map((card) => card.number)).toEqual([2, 3])
   })
 
-  it("routes an area that names an address to the agent reach found there", () => {
-    const byAddress: Settings = {
-      ...reviewerDesk,
-      areas: [{ name: "auth", agent: "mac-mini/api/auth", repos: [RepoSlug.make("acme/api")] }]
-    }
-    const found = { ...agent("mac-mini/api/auth", "main"), host: "reach", pane: "reach:mac-mini/api/auth" }
-    const steps = plan({ settings: byAddress, facts: [asked], records: empty, agents: [agent("auth", "main"), found] })
-    expect(steps.routes.map((route) => [route.session, route.target])).toEqual([
-      ["mac-mini/api/auth", { machine: null, pane: "reach:mac-mini/api/auth" }]
-    ])
-  })
-
-  it("refuses to route when the area's agent is ambiguous or unresolved, and says why in Needs you", () => {
-    const twins = [agent("auth", "main"), { ...agent("auth", "main"), pane: "hc:t4" }]
+  it("refuses to route when the area's agent is ambiguous, and says why in Needs you", () => {
+    const twins = [agent("auth", "main"), { ...agent("auth", "main"), pane: "tmux:%4" }]
     const steps = plan({ settings: reviewerDesk, facts: [asked], records: empty, agents: twins })
     expect(steps.routes).toEqual([])
     expect(steps.cards[0]?.attention?.why).toBe(
-      "Review requested of you; not sent to an agent: 2 agents are called auth (w1:auth, hc:t4); name one by its machine/space/name address"
-    )
-    const byAddress: Settings = {
-      ...reviewerDesk,
-      areas: [{ name: "auth", agent: "mac-mini/api/auth", repos: [RepoSlug.make("acme/api")] }]
-    }
-    const missing = plan({
-      settings: byAddress,
-      facts: [asked],
-      records: empty,
-      agents: [],
-      refused: new Map([["mac-mini/api/auth", { tag: "NotFound", reason: "no agent is at mac-mini/api/auth" }]])
-    })
-    expect(missing.routes).toEqual([])
-    expect(missing.cards[0]?.attention?.why).toBe(
-      "Review requested of you; not sent to an agent: no agent is at mac-mini/api/auth"
+      "Review requested of you; not sent to an agent: 2 agents are called auth (t3:auth, tmux:%4); name one by its address"
     )
   })
 
@@ -123,10 +96,10 @@ describe("routing review requests to an agent", () => {
       ...asked,
       threads: [thread("src/auth/refresh.ts", [fromReviewer(1, "Missing await"), fromAuthor(1, "Added the await")])]
     }
-    const twins = [agent("auth", "main"), { ...agent("auth", "main"), pane: "hc:t4" }]
+    const twins = [agent("auth", "main"), { ...agent("auth", "main"), pane: "tmux:%4" }]
     expect(plan({ settings: reviewerDesk, facts: [facts], records: claimed, agents: twins }).deliveries).toEqual([])
     const one = plan({ settings: reviewerDesk, facts: [facts], records: claimed, agents: [agent("auth", "main")] })
-    expect(one.deliveries.map((delivery) => delivery.agent.pane)).toEqual(["w1:auth"])
+    expect(one.deliveries.map((delivery) => delivery.agent.pane)).toEqual(["t3:auth"])
   })
 
   it("never routes or delivers anything from an untrusted person or repository, but still shows it", () => {
@@ -184,7 +157,7 @@ describe("delivering what the other side wrote", () => {
       agents: [agent("auth", "main", true)]
     })
     expect(steps.deliveries.map((delivery) => [delivery.agent.pane, delivery.items])).toEqual([
-      ["w1:auth", [`t:${facts.threads[0]?.comments[1]?.id}`]]
+      ["t3:auth", [`t:${facts.threads[0]?.comments[1]?.id}`]]
     ])
     expect(steps.deliveries[0]?.message).toContain("Added the await")
     expect(steps.deliveries[0]?.message).toContain("--outcome fixed")
@@ -205,7 +178,7 @@ describe("delivering what the other side wrote", () => {
       records,
       agents: [agent("other", "main"), agent("builder", "feature-9")]
     })
-    expect(steps.deliveries.map((delivery) => delivery.agent.pane)).toEqual(["w1:builder"])
+    expect(steps.deliveries.map((delivery) => delivery.agent.pane)).toEqual(["t3:builder"])
     expect(steps.deliveries[0]?.message).toContain("Rename this")
     expect(steps.deliveries[0]?.message).toContain("CI failed on abc1234")
     expect(steps.deliveries[0]?.message).toContain("review-desk comment github:acme/api#9 --reply-to")
@@ -287,7 +260,7 @@ describe("claiming a pull request as its reviewer or its author", () => {
       agents: [fixer, agent("builder", "feature-11")]
     })
 
-    expect(steps.deliveries.map((delivery) => delivery.agent.pane)).toEqual(["w1:fixer"])
+    expect(steps.deliveries.map((delivery) => delivery.agent.pane)).toEqual(["t3:fixer"])
     expect(steps.deliveries[0]?.message).toContain("Rename this")
     expect(steps.deliveries[0]?.message).toContain("CI failed on def5678")
     expect(steps.cards.map((card) => [card.number, card.role, card.agent?.session])).toEqual([[11, "author", "fixer"]])
@@ -300,7 +273,7 @@ describe("claiming a pull request as its reviewer or its author", () => {
       records: claimedAs("reviewer", ["h:old0000", `t:${theirs.threads[0]?.comments[0]?.id}`]),
       agents: [fixer]
     })
-    expect(pushed.deliveries.map((delivery) => delivery.agent.pane)).toEqual(["w1:fixer"])
+    expect(pushed.deliveries.map((delivery) => delivery.agent.pane)).toEqual(["t3:fixer"])
     expect(pushed.deliveries[0]?.message).toContain("New commits were pushed; the branch is now at def5678")
     expect(pushed.deliveries[0]?.message).not.toContain("CI failed")
     expect(pushed.deliveries[0]?.items).toContain("h:def5678aaaa")
@@ -341,7 +314,7 @@ describe("claiming a pull request as its reviewer or its author", () => {
       agents: [fixer, agent("builder", "feature-11")]
     })
 
-    expect(steps.deliveries.map((delivery) => delivery.agent.pane)).toEqual(["w1:builder"])
+    expect(steps.deliveries.map((delivery) => delivery.agent.pane)).toEqual(["t3:builder"])
   })
 
   it("briefs an author claim on what it will get and how to answer", () => {
@@ -356,12 +329,12 @@ describe("claiming a pull request as its reviewer or its author", () => {
   it("treats a claim made before roles existed as a reviewer's, and finds its agent by terminal address", () => {
     const legacy: Records = {
       ...claimedAs("reviewer", ["h:old0000", `t:${theirs.threads[0]?.comments[0]?.id}`]),
-      claims: new Map([[theirs.key, SessionName.make("w1:fixer")]]),
+      claims: new Map([[theirs.key, SessionName.make("t3:fixer")]]),
       claimRoles: new Map()
     }
     const steps = plan({ settings: reviewerDesk, facts: [theirs], records: legacy, agents: [fixer] })
 
-    expect(steps.deliveries.map((delivery) => delivery.agent.pane)).toEqual(["w1:fixer"])
+    expect(steps.deliveries.map((delivery) => delivery.agent.pane)).toEqual(["t3:fixer"])
     expect(steps.cards.map((card) => card.role)).toEqual(["reviewer"])
   })
 
@@ -389,7 +362,7 @@ describe("claiming a pull request as its reviewer or its author", () => {
     expect(away.remember.flatMap((entry) => entry.items)).not.toContain(comment)
     expect(away.remember.map((entry) => entry.checks)).toEqual(["passed"])
     expect(away.held).toEqual([{ pull: theirs.key, session: "fixer", updates: 2 }])
-    expect(back.deliveries.map((delivery) => [delivery.agent.pane, delivery.items])).toEqual([["w1:fixer", [comment]]])
+    expect(back.deliveries.map((delivery) => [delivery.agent.pane, delivery.items])).toEqual([["t3:fixer", [comment]]])
     expect(back.held).toEqual([])
   })
 
@@ -450,7 +423,7 @@ describe("claiming a pull request as its reviewer or its author", () => {
       records,
       agents: [remoteless, { ...agent("detached", "x"), branch: Option.none() }, agent("builder", "feature-9")]
     })
-    expect(steps.deliveries.map((delivery) => delivery.agent.pane)).toEqual(["w1:builder"])
+    expect(steps.deliveries.map((delivery) => delivery.agent.pane)).toEqual(["t3:builder"])
     expect(steps.deliveries[0]?.message).toContain("CI failed")
     expect(steps.deliveries[0]?.message).not.toContain("--reply-to")
   })

@@ -1,8 +1,6 @@
 import type { AgentHost, Found } from "./Host.ts"
 import { claudeHost } from "./hosts/Claude.ts"
 import { cmux } from "./hosts/Cmux.ts"
-import { herdr } from "./hosts/Herdr.ts"
-import { herdrApp } from "./hosts/HerdrApp.ts"
 import { orca } from "./hosts/Orca.ts"
 import { rex } from "./hosts/Rex.ts"
 import { t3Host } from "./hosts/T3.ts"
@@ -11,8 +9,6 @@ import { tmux } from "./hosts/Tmux.ts"
 export type HostPlaces = { readonly claudeSessions: string; readonly t3Projects: ReadonlyArray<string> }
 
 export const shippedHosts = (places: HostPlaces): ReadonlyArray<AgentHost> => [
-  herdr,
-  herdrApp,
   cmux,
   orca,
   rex,
@@ -28,14 +24,19 @@ export const enabledHosts = (
 
 export const prefixesOf = (hosts: ReadonlyArray<AgentHost>): ReadonlyArray<string> => hosts.map((host) => host.name)
 
-export const yieldToTerminals = (
-  found: ReadonlyArray<{ readonly host: AgentHost; readonly agents: ReadonlyArray<Found> }>
-): ReadonlyArray<Found> => {
-  const terminals = found.filter((one) => !one.host.yieldsToTerminals).flatMap((one) => one.agents)
-  const yielding = found
+export type HostAnswer = { readonly host: AgentHost; readonly agents: ReadonlyArray<Found> }
+
+export type HostedAgent = { readonly host: string; readonly found: Found }
+
+const hostedBy = (answer: HostAnswer): ReadonlyArray<HostedAgent> =>
+  answer.agents.map((found) => ({ host: answer.host.name, found }))
+
+export const yieldToTerminals = (answers: ReadonlyArray<HostAnswer>): ReadonlyArray<HostedAgent> => {
+  const terminals = answers.filter((one) => !one.host.yieldsToTerminals).flatMap(hostedBy)
+  const yielding = answers
     .filter((one) => one.host.yieldsToTerminals)
-    .flatMap((one) => one.agents)
-    .filter((agent) => !terminals.some((terminal) => terminal.cwd === agent.cwd))
+    .flatMap(hostedBy)
+    .filter((agent) => !terminals.some((terminal) => terminal.found.cwd === agent.found.cwd))
 
   return [...terminals, ...yielding]
 }

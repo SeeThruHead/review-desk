@@ -1,12 +1,9 @@
 import { Forge, Login, RepoSlug, SessionName } from "@review-desk/contract/Ids.ts"
 import { Config, Context, Effect, FileSystem, Layer, Schema } from "effect"
-import { agentAddressPattern } from "../agents/Directory.ts"
 import { outsideOwners } from "../desk/Repos.ts"
 
 export const RepoRef = Schema.Struct({ forge: Forge, slug: RepoSlug })
 export type RepoRef = typeof RepoRef.Type
-
-export const AgentAddress = Schema.String.pipe(Schema.check(Schema.isPattern(agentAddressPattern)))
 
 const areaFields = {
   name: Schema.String,
@@ -15,7 +12,7 @@ const areaFields = {
 }
 
 export const Area = Schema.Union([
-  Schema.Struct({ ...areaFields, agent: AgentAddress }),
+  Schema.Struct({ ...areaFields, agent: Schema.String }),
   Schema.Struct({ ...areaFields, session: SessionName })
 ])
 export type Area = typeof Area.Type
@@ -47,7 +44,15 @@ export const DeskSettings = Schema.Struct({
   gitea: Schema.NullOr(
     Schema.Struct({ url: Schema.String, tokenFile: Schema.String, discoverOwned: Schema.optionalKey(Schema.Boolean) })
   ),
-  machines: Schema.optionalKey(Schema.Array(Schema.Struct({ label: Schema.String, seat: Schema.String }))),
+  machines: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        label: Schema.String,
+        seat: Schema.String,
+        t3Projects: Schema.Array(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed([])))
+      })
+    )
+  ),
   owners: Schema.optionalKey(Schema.Array(Schema.String)),
   claimGraceMinutes: Schema.optionalKey(Schema.Int),
   hosts: Schema.optionalKey(Schema.Array(Schema.String)),

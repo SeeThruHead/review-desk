@@ -18,7 +18,7 @@ const host = "gitea.example"
 const agent = (name: string, remote: string, branch: string): LiveAgent => ({
   name: SessionName.make(name),
   machine: name === "infra-2" ? "devbox" : null,
-  host: "herdr",
+  host: "t3",
   pane: `w1:${name}`,
   cwd: `/work/${name}`,
   status: "idle",

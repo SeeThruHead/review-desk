@@ -104,8 +104,6 @@ const callerTerminal = Effect.gen(function* () {
 
   return callerAddress({
     t3Thread: yield* envOption("T3CODE_THREAD_ID"),
-    herdrPane: yield* envOption("HERDR_PANE_ID"),
-    appTerminal: yield* envOption("HC_TERMINAL_ID"),
     cmuxWorkspace: yield* envOption("CMUX_WORKSPACE_ID"),
     orcaTerminal: yield* envOption("ORCA_TERMINAL_HANDLE"),
     rexBlock: Option.zipWith(rexSession, rexBlock, (session, block) => ({ session, block })),
@@ -141,7 +139,7 @@ class NoAuthors extends Schema.TaggedError<NoAuthors, { readonly brand: unique s
 
 class NoPane extends Schema.TaggedError<NoPane, { readonly brand: unique symbol }>()("NoPane", {}) {
   override get message() {
-    return "no terminal: run this in a Herdr pane, a Herdr app terminal, cmux, Orca, tmux or Claude Code, or pass --pane"
+    return "no terminal: run this in a T3 Code thread, cmux, Orca, rex, tmux or Claude Code, or pass --pane"
   }
 }
 
@@ -181,7 +179,7 @@ const claim = Command.make(
     ),
     session: Flag.String("session").pipe(
       Flag.withDescription(
-        "Agent to hand a pull request to: a Herdr agent name or a terminal address (default: this terminal)"
+        "Agent to hand a pull request to: an agent name or an address such as t3:<thread> (default: this terminal)"
       ),
       Flag.optional
     ),
@@ -195,12 +193,14 @@ const claim = Command.make(
     ),
     pane: Flag.String("pane").pipe(
       Flag.withDescription(
-        "Terminal to deliver to: a Herdr pane, or hc:<t>, cmux:<id>, orca:<id>, rex:<session>/<block>, tmux:<pane>, claude:<session> (default: this terminal)"
+        "Terminal to deliver to: t3:<thread>, cmux:<id>, orca:<id>, rex:<session>/<block>, tmux:<pane> or claude:<session> (default: this terminal)"
       ),
       Flag.optional
     ),
     machine: Flag.String("machine").pipe(
-      Flag.withDescription("Herdr machine label of that pane when it is on another machine, such as devbox"),
+      Flag.withDescription(
+        "Label of the machine that terminal runs on, as the config's machines name it, when it is not this one"
+      ),
       Flag.optional
     ),
     release: Flag.Boolean("release").pipe(

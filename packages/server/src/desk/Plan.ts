@@ -8,7 +8,7 @@ import { readyOrder, relationsOf } from "@review-desk/domain/Relations.ts"
 import { isTrustedPerson, isTrustedRepo, mayReachAgent } from "@review-desk/domain/Trust.ts"
 import { Option } from "effect"
 import type { LiveAgent } from "../agents/Agents.ts"
-import { type Refusals, pickAgent, targetFor } from "../agents/Directory.ts"
+import { pickAgent, targetFor } from "../agents/Targets.ts"
 import type { AgentTarget } from "../agents/Remote.ts"
 import { type Area, type DeskSettings, areaAgent } from "../config/DeskConfig.ts"
 import type { Records } from "../store/DeskRepo.ts"
@@ -25,7 +25,6 @@ export type Inputs = {
   readonly records: Records
   readonly agents: ReadonlyArray<LiveAgent>
   readonly issues?: ReadonlyArray<IssueFacts>
-  readonly refused?: Refusals
 }
 
 export type Route = {
@@ -97,12 +96,8 @@ const remoteMatches = (agent: LiveAgent, pull: PullFacts): boolean =>
 const onBranch = (agent: LiveAgent, pull: PullFacts): boolean =>
   remoteMatches(agent, pull) && Option.getOrElse(agent.branch, () => "") === pull.head
 
-const noRefusals: Refusals = new Map()
-
-const refusalsOf = (input: Inputs): Refusals => input.refused ?? noRefusals
-
-const claimedAgent = (claimed: string, agents: ReadonlyArray<LiveAgent>, refused: Refusals): LiveAgent | undefined => {
-  const picked = pickAgent(claimed, agents, refused)
+const claimedAgent = (claimed: string, agents: ReadonlyArray<LiveAgent>): LiveAgent | undefined => {
+  const picked = pickAgent(claimed, agents)
 
   return picked._tag === "One" ? picked.agent : undefined
 }
@@ -111,11 +106,10 @@ export const agentFor = (
   pull: PullFacts,
   role: Role,
   records: Records,
-  agents: ReadonlyArray<LiveAgent>,
-  refused: Refusals
+  agents: ReadonlyArray<LiveAgent>
 ): LiveAgent | undefined => {
   const claimed = claimFor(pull, role, records)
-  if (claimed !== undefined) return claimedAgent(claimed, agents, refused)
+  if (claimed !== undefined) return claimedAgent(claimed, agents)
   if (role === "author") return agents.find((agent) => onBranch(agent, pull))
 
   return undefined
@@ -130,7 +124,7 @@ const claimFor = (pull: PullFacts, role: Role, records: Records): SessionName | 
 
 const cardAgent = (pull: PullFacts, role: Role, input: Inputs): Agent | null => {
   const { records } = input
-  const live = agentFor(pull, role, records, input.agents, refusalsOf(input))
+  const live = agentFor(pull, role, records, input.agents)
   if (live !== undefined) return { session: live.name, working: live.working }
   const session = claimFor(pull, role, records)
 
@@ -213,7 +207,7 @@ const routeOf = (input: Inputs, entry: Considered): ReadonlyArray<Route> => {
   const area = areaFor(input.settings, entry.pull)
   if (area === undefined) return []
   const wanted = areaAgent(area)
-  const targeted = targetFor(wanted, input.agents, refusalsOf(input))
+  const targeted = targetFor(wanted, input.agents)
   if (targeted._tag === "Refused") return []
 
   return [
@@ -266,7 +260,7 @@ const deliveryOf = (input: Inputs, entry: Considered): Handled => {
   const wanted = fresh.filter((item) => forMe(input.settings, sideOf(role), item) && !limited.has(item.key))
   const failedChecks = role === "author" && pull.checks === "failed" && input.records.known.get(pull.key) !== "failed"
   const pushed = newPush(input.records, pull, role)
-  const agent = agentFor(pull, role, input.records, input.agents, refusalsOf(input))
+  const agent = agentFor(pull, role, input.records, input.agents)
   const unwanted = fresh.filter((item) => !wanted.includes(item)).map((item) => item.key)
   const skipped = { pull, items: [...unwanted, pushKey(pull)] }
   const waiting = {
@@ -349,7 +343,7 @@ const unroutedReason = (input: Inputs, entry: Considered): string | null => {
   if (entry.role !== "reviewer" || input.records.claims.has(entry.pull.key)) return null
   const area = areaFor(input.settings, entry.pull)
   if (area === undefined) return null
-  const targeted = targetFor(areaAgent(area), input.agents, refusalsOf(input))
+  const targeted = targetFor(areaAgent(area), input.agents)
 
   return targeted._tag === "Refused" ? targeted.reason : null
 }

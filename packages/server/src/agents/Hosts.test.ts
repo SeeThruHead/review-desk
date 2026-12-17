@@ -14,13 +14,11 @@ import { enabledHosts, prefixesOf, shippedHosts, yieldToTerminals } from "./Host
 import { InboxLine, claudeHost, inboxLine } from "./hosts/Claude.ts"
 import { cmux, cmuxAgent, sidebarFields } from "./hosts/Cmux.ts"
 import { executableHost, pluginFile, usablePlugins } from "./hosts/Executable.ts"
-import { herdr, herdrFound } from "./hosts/Herdr.ts"
-import { appAgents, connectedMachines, herdrApp } from "./hosts/HerdrApp.ts"
 import { orca, orcaAgents } from "./hosts/Orca.ts"
-import { reach } from "./hosts/Reach.ts"
 import { rex, rexAgent, rexStatus, rexTarget, terminalBlocks } from "./hosts/Rex.ts"
 import { t3Host } from "./hosts/T3.ts"
 import { screenStatus, tmux, tmuxPanes } from "./hosts/Tmux.ts"
+import { runOnSeat } from "./Remote.ts"
 
 const answering =
   (answers: ReadonlyMap<string, string>): Run =>
@@ -85,27 +83,28 @@ describe("what every host shares", () => {
   it("asks every host by default, or only the ones the config names", () => {
     const hosts = shippedHosts({ claudeSessions: "/c/sessions", t3Projects: [] })
 
-    expect(prefixesOf(hosts)).toEqual(["herdr", "hc", "cmux", "orca", "rex", "tmux", "claude", "t3"])
+    expect(prefixesOf(hosts)).toEqual(["cmux", "orca", "rex", "tmux", "claude", "t3"])
     expect(enabledHosts(hosts, undefined)).toEqual(hosts)
     expect(prefixesOf(enabledHosts(hosts, ["tmux", "claude"]))).toEqual(["tmux", "claude"])
   })
 
   it("leaves out an agent from a yielding host where a terminal agent already works in that folder", () => {
-    const [terminal, claude] = [shippedHosts(places)[0], shippedHosts(places)[6]]
-    const inPane = { pane: "w1:p1", cwd: "/w/web", status: "idle" as const }
+    const claude = claudeHost(places.claudeSessions)
+    const inPane = { pane: "tmux:%1", cwd: "/w/web", status: "idle" as const }
     const sessions = [
       { pane: "claude:s1", cwd: "/w/web", status: "idle" as const },
       { pane: "claude:s2", cwd: "/w/api", status: "working" as const }
     ]
 
     expect(
-      terminal === undefined || claude === undefined
-        ? []
-        : yieldToTerminals([
-            { host: claude, agents: sessions },
-            { host: terminal, agents: [inPane] }
-          ])
-    ).toEqual([inPane, sessions[1]])
+      yieldToTerminals([
+        { host: claude, agents: sessions },
+        { host: tmux, agents: [inPane] }
+      ])
+    ).toEqual([
+      { host: "tmux", found: inPane },
+      { host: "claude", found: sessions[1] }
+    ])
   })
 
   it.effect("sends every step of a command host in order and keeps the last lines it read", () =>
@@ -125,105 +124,6 @@ describe("what every host shares", () => {
         "tmux capture-pane -p -t %3 -S -2"
       ])
       expect(screen).toBe("b\nc")
-    })
-  )
-})
-
-describe("the Herdr TUI", () => {
-  it.effect("lists agents by name, falling back to the pane, with what each is doing", () =>
-    Effect.gen(function* () {
-      const listed = {
-        result: {
-          agents: [
-            { agent: "claude", agent_status: "working", cwd: "/w/api", pane_id: "w1:p1", name: "auth" },
-            { agent: "codex", agent_status: "done", cwd: "/w/web", pane_id: "w1:p2", name: null },
-            { agent: "codex", agent_status: "blocked", cwd: "/w/cli", pane_id: "w1:p3" }
-          ]
-        }
-      }
-      const found = yield* herdr.list(envWith(answering(new Map([["herdr agent list", json(listed)]]))))
-
-      expect(found).toEqual([
-        { name: "auth", pane: "w1:p1", cwd: "/w/api", status: "working" },
-        { name: "w1:p2", pane: "w1:p2", cwd: "/w/web", status: "idle" },
-        { name: "w1:p3", pane: "w1:p3", cwd: "/w/cli", status: "blocked" }
-      ])
-    })
-  )
-
-  it("prompts and reads a pane, naming the machine when it is elsewhere", () => {
-    expect(herdr.steps({ id: "w1:p2", machine: null }, "hi")).toEqual([
-      { command: "herdr", args: ["agent", "prompt", "w1:p2", "hi"] }
-    ])
-    expect(herdr.steps({ id: "w3:p1", machine: "devbox" }, "hi")).toEqual([
-      { command: "herdr", args: ["--machine", "devbox", "agent", "prompt", "w3:p1", "hi"] }
-    ])
-    expect(herdr.screen({ id: "w3:p1", machine: "devbox" }, 40)).toEqual({
-      command: "herdr",
-      args: ["--machine", "devbox", "agent", "read", "w3:p1", "--lines", "40"]
-    })
-    expect(herdrFound({ agent: "pi", agent_status: "idle", cwd: "/w", pane_id: "w2:p1" }).name).toBe("w2:p1")
-  })
-})
-
-describe("the Herdr app", () => {
-  it("keeps live terminals running an agent, asleep ones as idle since a message wakes them, with what each is doing", () => {
-    expect(
-      appAgents([
-        { address: "t11", agent: "claude-code", cwd: "/w/api", state: "live", status: "working" },
-        { address: "t1", agent: "codex", cwd: "/w/web", state: "live", status: "idle" },
-        { address: "t12", agent: "codex", cwd: "/w/web", state: "live", status: "blocked" },
-        { address: "t7", agent: "claude-asleep", cwd: "/w/web", state: "live", status: null },
-        { address: "t2", agent: "", cwd: "/w/shell", state: "live", status: "idle" },
-        { address: "t3", agent: null, cwd: "/w/shell", state: "live", status: null },
-        { address: "t6", agent: "codex", cwd: "/w/x" },
-        { address: "t4", agent: "codex", cwd: "/w/old", state: "finished", status: "done" },
-        { address: "t5", agent: "codex", cwd: null, state: "live", status: "idle" },
-        { address: "devbox/t8", agent: "codex", cwd: "/w/remote", state: "live", status: "idle" }
-      ])
-    ).toEqual([
-      { pane: "hc:t11", cwd: "/w/api", status: "working" },
-      { pane: "hc:t1", cwd: "/w/web", status: "idle" },
-      { pane: "hc:t12", cwd: "/w/web", status: "blocked" },
-      { pane: "hc:t7", cwd: "/w/web", status: "idle" }
-    ])
-  })
-
-  it("names a terminal by its app name, qualifies another machine's address and leaves out machines linked beyond it", () => {
-    expect(
-      appAgents(
-        [
-          { address: "t2b", name: "ui-kit", agent: "claude-code", cwd: "/w/ui", state: "live", status: "idle" },
-          { address: "t9", name: null, agent: "codex", cwd: "/w/api", state: "live", status: "done" },
-          { address: "mac-mini/t9", agent: "codex", cwd: "/w/api", state: "live", status: "idle" }
-        ],
-        "devbox"
-      )
-    ).toEqual([
-      { pane: "hc:devbox/t2b", cwd: "/w/ui", status: "idle", name: "ui-kit" },
-      { pane: "hc:devbox/t9", cwd: "/w/api", status: "idle" }
-    ])
-    expect(
-      connectedMachines([
-        { name: "devbox", state: "connected" },
-        { name: "laptop", state: "disconnected" }
-      ])
-    ).toEqual(["devbox"])
-  })
-
-  it.effect("lists, sends and reads with hc", () =>
-    Effect.gen(function* () {
-      const listed = { terminals: [{ address: "t3", agent: "pi", cwd: "/w", state: "live", status: "idle" }] }
-      const found = yield* herdrApp.list(envWith(answering(new Map([["hc ls --json", json(listed)]]))))
-
-      expect(found).toEqual([{ pane: "hc:t3", cwd: "/w", status: "idle" }])
-      expect(herdrApp.steps({ id: "devbox/t2b", machine: "devbox" }, "hi")).toEqual([
-        { command: "hc", args: ["send", "devbox/t2b", "hi"] }
-      ])
-      expect(herdrApp.screen({ id: "t3", machine: null }, 20)).toEqual({
-        command: "hc",
-        args: ["read", "t3", "--lines", "20"]
-      })
     })
   )
 })
@@ -301,37 +201,6 @@ describe("Orca", () => {
       expect(orca.screen({ id: "o1", machine: null }, 40)).toEqual({
         command: "orca",
         args: ["terminal", "read", "--terminal", "o1", "--screen"]
-      })
-    })
-  )
-})
-
-const reachEntry = (address: string, state: string) => ({
-  address,
-  state,
-  status: "working",
-  host: "herdr-app",
-  id: "t1",
-  cwd: "/w"
-})
-
-describe("reach", () => {
-  it.effect("lists running agents by address, sends on stdin and reads the screen by address", () =>
-    Effect.gen(function* () {
-      const listed = { agents: [reachEntry("mac-mini/api/auth", "live"), reachEntry("sthdev/old/old", "ended")] }
-      const run = answering(new Map([["reach ls --json", json(listed)]]))
-
-      const found = yield* reach.list(envWith(run))
-
-      expect(found).toEqual([
-        { pane: "reach:mac-mini/api/auth", cwd: "/w", status: "working", name: "mac-mini/api/auth" }
-      ])
-      expect(reach.steps({ id: "mac-mini/api/auth", machine: null }, "hi")).toEqual([
-        { command: "reach", args: ["send", "mac-mini/api/auth"], stdin: "hi" }
-      ])
-      expect(reach.screen({ id: "mac-mini/api/auth", machine: null }, 40)).toEqual({
-        command: "reach",
-        args: ["read", "mac-mini/api/auth", "--lines", "40"]
       })
     })
   )
@@ -599,7 +468,9 @@ describe("T3 Code threads", () => {
       yield* t3.send(envWith(run), { id: "mcp:w1", machine: null }, "[review-desk] hi")
       const steps = yield* Ref.get(sent)
 
-      expect(steps).toEqual([{ command: "t3", args: ["thread", "send", "mcp:w1", "-"], stdin: "[review-desk] hi" }])
+      expect(steps).toEqual([
+        { command: "t3", args: ["thread", "send", "--mode", "auto", "mcp:w1", "-"], stdin: "[review-desk] hi" }
+      ])
     })
   )
 
@@ -612,6 +483,31 @@ describe("T3 Code threads", () => {
       )
 
       expect(text).toBe("two\nthree")
+    })
+  )
+
+  it.effect("lists and sends to a thread on another machine by running t3 there through sth-seat", () =>
+    Effect.gen(function* () {
+      const sent = yield* Ref.make<ReadonlyArray<Step>>([])
+      const listed = `sth-seat run devbox -n -- ${listing("/w/web")}`
+      const devbox = answering(new Map([[listed, web]]))
+      const run: Run = (step) =>
+        Effect.andThen(
+          Ref.update(sent, (steps) => [...steps, step]),
+          Effect.orElseSucceed(devbox(step), () => "")
+        )
+      const onDevbox = envWith(runOnSeat("devbox", run))
+
+      const found = yield* t3Host(["/w/web"]).list(onDevbox)
+      yield* t3.send(onDevbox, { id: "mcp:w1", machine: "devbox" }, "[review-desk] hi")
+      const steps = yield* Ref.get(sent)
+
+      expect(found.map((agent) => agent.pane)).toEqual(["t3:mcp:w1", "t3:mcp:w2"])
+      expect(steps.at(-1)).toEqual({
+        command: "sth-seat",
+        args: ["run", "devbox", "--", "t3", "thread", "send", "--mode", "auto", "mcp:w1", "-"],
+        stdin: "[review-desk] hi"
+      })
     })
   )
 })

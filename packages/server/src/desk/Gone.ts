@@ -1,5 +1,5 @@
+import { Option } from "effect"
 import { parseAddress } from "../agents/Address.ts"
-import { type Refusals, isAgentAddress } from "../agents/Directory.ts"
 
 export const placeOf = (machine: string | null, host: string): string => `${machine ?? "local"}/${host}`
 
@@ -10,10 +10,9 @@ export type Roster = {
   readonly reached: ReadonlyArray<string>
   readonly complete: boolean
   readonly prefixes: ReadonlyArray<string>
-  readonly refused: Refusals
 }
 
-export const unknownRoster: Roster = { agents: [], reached: [], complete: false, prefixes: [], refused: new Map() }
+export const unknownRoster: Roster = { agents: [], reached: [], complete: false, prefixes: [] }
 
 export type Holder =
   | { readonly _tag: "Session"; readonly key: string; readonly session: string }
@@ -21,24 +20,22 @@ export type Holder =
 
 export type Sighting = "present" | "gone" | "unknown"
 
-const addressSighting = (address: string, roster: Roster): Sighting => {
-  const tag = roster.refused.get(address)?.tag
-  if (tag === "NotFound" || tag === "Ended") return "gone"
-
-  return "unknown"
-}
-
 const sessionSighting = (session: string, roster: Roster): Sighting => {
   if (roster.agents.some((agent) => agent.name === session || agent.pane === session)) return "present"
-  if (isAgentAddress(session)) return addressSighting(session, roster)
 
   return roster.complete ? "gone" : "unknown"
 }
 
+const paneHostAnswered = (machine: string | null, pane: string, roster: Roster): boolean =>
+  Option.match(parseAddress(pane, roster.prefixes), {
+    onNone: () => roster.complete,
+    onSome: ({ host }) => roster.reached.includes(placeOf(machine, host))
+  })
+
 const paneSighting = (machine: string | null, pane: string, roster: Roster): Sighting => {
   if (roster.agents.some((agent) => agent.machine === machine && agent.pane === pane)) return "present"
 
-  return roster.reached.includes(placeOf(machine, parseAddress(pane, roster.prefixes).host)) ? "gone" : "unknown"
+  return paneHostAnswered(machine, pane, roster) ? "gone" : "unknown"
 }
 
 export const sightingOf = (holder: Holder, roster: Roster): Sighting =>

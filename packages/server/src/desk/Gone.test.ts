@@ -3,56 +3,45 @@ import { shippedHostNames } from "../agents/Address.ts"
 import { type Holder, type Roster, absences, placeOf, sightingOf, unknownRoster } from "./Gone.ts"
 
 const roster = (fields: Partial<Roster>): Roster => ({
-  agents: [{ name: "auth", machine: null, pane: "w1:p1" }],
-  reached: [placeOf(null, "herdr"), placeOf("STHDEV", "herdr")],
+  agents: [{ name: "auth", machine: null, pane: "t3:mcp:a1" }],
+  reached: [placeOf(null, "t3"), placeOf("devbox", "t3")],
   complete: true,
   prefixes: shippedHostNames,
-  refused: new Map(),
   ...fields
 })
 
-const watcher: Holder = { _tag: "Pane", key: "gitea:sth/tether@STHDEV/w9:p1", machine: "STHDEV", pane: "w9:p1" }
+const watcher: Holder = { _tag: "Pane", key: "gitea:you/tether@devbox/t3:mcp:w9", machine: "devbox", pane: "t3:mcp:w9" }
 const reviewer: Holder = { _tag: "Session", key: "github:acme/api#7", session: "auth" }
 
 const grace = 30 * 60 * 1000
 const now = 10_000_000
 
 describe("whether a claim's agent is still there", () => {
-  it("sees an agent by its name or its pane", () => {
+  it("sees an agent by its name or its address", () => {
     expect(sightingOf(reviewer, roster({}))).toBe("present")
-    expect(sightingOf({ ...reviewer, session: "w1:p1" }, roster({}))).toBe("present")
-    expect(sightingOf({ ...watcher, machine: null, pane: "w1:p1" }, roster({}))).toBe("present")
+    expect(sightingOf({ ...reviewer, session: "t3:mcp:a1" }, roster({}))).toBe("present")
+    expect(sightingOf({ ...watcher, machine: null, pane: "t3:mcp:a1" }, roster({}))).toBe("present")
   })
 
-  it("calls a pane gone only when its machine's terminal host answered without it", () => {
+  it("calls a terminal gone only when its machine's host answered without it", () => {
     expect(sightingOf(watcher, roster({}))).toBe("gone")
-    expect(sightingOf(watcher, roster({ reached: [placeOf(null, "herdr")] }))).toBe("unknown")
-    expect(sightingOf({ ...watcher, machine: null, pane: "hc:t3" }, roster({}))).toBe("unknown")
-    expect(sightingOf({ ...watcher, machine: null, pane: "hc:t3" }, roster({ reached: [placeOf(null, "hc")] }))).toBe(
-      "gone"
-    )
+    expect(sightingOf(watcher, roster({ reached: [placeOf(null, "t3")] }))).toBe("unknown")
+    expect(sightingOf({ ...watcher, machine: null, pane: "tmux:%3" }, roster({}))).toBe("unknown")
+    expect(
+      sightingOf({ ...watcher, machine: null, pane: "tmux:%3" }, roster({ reached: [placeOf(null, "tmux")] }))
+    ).toBe("gone")
+  })
+
+  it("calls a terminal of a host the desk no longer has gone once every machine answered", () => {
+    const retired = { ...watcher, machine: null, pane: "w1:p1" }
+
+    expect(sightingOf(retired, roster({}))).toBe("gone")
+    expect(sightingOf(retired, roster({ complete: false }))).toBe("unknown")
   })
 
   it("calls a named agent gone only when every machine answered", () => {
     expect(sightingOf({ ...reviewer, session: "ui-kit" }, roster({}))).toBe("gone")
     expect(sightingOf({ ...reviewer, session: "ui-kit" }, roster({ complete: false }))).toBe("unknown")
-  })
-
-  it("judges a claim by address from what reach said, and never releases an ambiguous one", () => {
-    const byAddress = { ...reviewer, session: "mac-mini/api/auth" }
-    const said = (tag: "NotFound" | "Ended" | "Ambiguous" | "Unavailable") =>
-      roster({ refused: new Map([["mac-mini/api/auth", { tag, reason: tag }]]) })
-    expect(
-      sightingOf(
-        byAddress,
-        roster({ agents: [{ name: "mac-mini/api/auth", machine: null, pane: "reach:mac-mini/api/auth" }] })
-      )
-    ).toBe("present")
-    expect(sightingOf(byAddress, said("NotFound"))).toBe("gone")
-    expect(sightingOf(byAddress, said("Ended"))).toBe("gone")
-    expect(sightingOf(byAddress, said("Ambiguous"))).toBe("unknown")
-    expect(sightingOf(byAddress, said("Unavailable"))).toBe("unknown")
-    expect(sightingOf(byAddress, roster({}))).toBe("unknown")
   })
 
   it("knows nothing when the agents could not be listed at all", () => {

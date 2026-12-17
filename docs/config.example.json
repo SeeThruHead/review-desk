@@ -70,7 +70,8 @@
   "machines": [
     {
       "label": "OTHER-MACHINE",
-      "seat": "other-machine"
+      "seat": "other-machine",
+      "t3Projects": ["/home/you/code/api"]
     }
   ]
 }

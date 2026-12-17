@@ -46,7 +46,7 @@ import {
   SubscriptionRef
 } from "effect"
 import { Agents, type LiveAgent, type Roster } from "../agents/Agents.ts"
-import { targetFor } from "../agents/Directory.ts"
+import { targetFor } from "../agents/Targets.ts"
 import type { AgentTarget } from "../agents/Remote.ts"
 import { DeskConfig, areaAgent } from "../config/DeskConfig.ts"
 import { type BranchRuns, type ForgeError, Forges } from "../forge/Forge.ts"
@@ -237,7 +237,7 @@ export class Desk extends Context.Service<
 
       const claimGraceMinutes = config.claimGraceMinutes ?? 30
 
-      const noRoster: Roster = { agents: [], reached: [], complete: false, prefixes: [], refused: new Map() }
+      const noRoster: Roster = { agents: [], reached: [], complete: false, prefixes: [] }
 
       const wantedAgents = repo.records.pipe(
         Effect.map((records) => [...config.areas.map(areaAgent), ...records.claims.values()]),
@@ -443,7 +443,7 @@ export class Desk extends Context.Service<
         const facts = yield* Ref.get(factsRef)
         const issues = yield* Ref.get(issuesRef)
         const records = yield* repo.records
-        const steps = plan({ settings, facts, issues, records, agents: found.agents, refused: found.refused })
+        const steps = plan({ settings, facts, issues, records, agents: found.agents })
         const polledAt = yield* now
         const budget = yield* budgetNow
         yield* SubscriptionRef.update(boardRef, (before) => ({
@@ -472,9 +472,7 @@ export class Desk extends Context.Service<
             yield* Ref.set(issuesRef, mentioned.found)
             yield* Ref.set(rosterRef, found)
             const before = yield* repo.records
-            yield* execute(
-              plan({ settings, facts: pulls.found, records: before, agents: live, refused: found.refused })
-            )
+            yield* execute(plan({ settings, facts: pulls.found, records: before, agents: live }))
             yield* watchBranches(settings, pulls.found, live)
             yield* watchIssues
             yield* releaseGone(found)
@@ -553,7 +551,7 @@ export class Desk extends Context.Service<
         const brief = { owner: config.owner, limit: config.roundLimit, desk: config.desk }
         const found = yield* roster
         const message = role === "author" ? authorBrief(pull, brief) : routingBrief(pull, brief)
-        const targeted = targetFor(chosen, found.agents, found.refused)
+        const targeted = targetFor(chosen, found.agents)
         if (targeted._tag === "Refused") return yield* new DeliveryFailed({ key, reason: Text.make(targeted.reason) })
         yield* agents
           .prompt(targeted.target, message)
@@ -707,7 +705,7 @@ export class Desk extends Context.Service<
 
       const readAgent = Effect.fn("Desk.readAgent")(function* (agent: string, lines: number) {
         const found = yield* roster
-        const targeted = targetFor(agent, found.agents, found.refused)
+        const targeted = targetFor(agent, found.agents)
         if (targeted._tag === "Refused")
           return yield* new AgentUnreadable({ agent: Text.make(agent), reason: Text.make(targeted.reason) })
         const text = yield* agents

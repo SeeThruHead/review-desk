@@ -1,6 +1,19 @@
 import { Option } from "effect"
+import type { Run, Step } from "./Host.ts"
 
 export type AgentTarget = { readonly machine: string | null; readonly pane: string }
+
+export type Machine = { readonly label: string; readonly seat: string; readonly t3Projects: ReadonlyArray<string> }
+
+export const onSeat = (seat: string, step: Step): Step =>
+  step.stdin === undefined
+    ? { command: "sth-seat", args: ["run", seat, "-n", "--", step.command, ...step.args] }
+    : { command: "sth-seat", args: ["run", seat, "--", step.command, ...step.args], stdin: step.stdin }
+
+export const runOnSeat =
+  (seat: string, run: Run): Run =>
+  (step) =>
+    run(onSeat(seat, step))
 
 export type Location = { readonly branch: Option.Option<string>; readonly remote: Option.Option<string> }
 

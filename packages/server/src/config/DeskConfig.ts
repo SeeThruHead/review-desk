@@ -31,6 +31,7 @@ export const DeskSettings = Schema.Struct({
   repos: Schema.Array(RepoRef),
   people: Schema.Array(Login),
   areas: Schema.Array(Area),
+  defaultAgent: Schema.optionalKey(Schema.String),
   roundLimit: Schema.Int,
   intakeLabel: Schema.String,
   pollSeconds: Schema.Int.pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultPollSeconds))),

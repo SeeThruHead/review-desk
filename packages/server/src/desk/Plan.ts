@@ -16,7 +16,17 @@ import { type Brief, type Item, type Verdict, hasText, routingBrief, updateMessa
 
 export type Settings = Pick<
   DeskSettings,
-  "desk" | "aliases" | "owner" | "roles" | "repos" | "people" | "areas" | "roundLimit" | "intakeLabel" | "sidediff"
+  | "desk"
+  | "aliases"
+  | "owner"
+  | "roles"
+  | "repos"
+  | "people"
+  | "areas"
+  | "defaultAgent"
+  | "roundLimit"
+  | "intakeLabel"
+  | "sidediff"
 >
 
 export type Inputs = {
@@ -102,17 +112,19 @@ const claimedAgent = (claimed: string, agents: ReadonlyArray<LiveAgent>): LiveAg
   return picked._tag === "One" ? picked.agent : undefined
 }
 
-export const agentFor = (
-  pull: PullFacts,
-  role: Role,
-  records: Records,
-  agents: ReadonlyArray<LiveAgent>
-): LiveAgent | undefined => {
-  const claimed = claimFor(pull, role, records)
-  if (claimed !== undefined) return claimedAgent(claimed, agents)
-  if (role === "author") return agents.find((agent) => onBranch(agent, pull))
+const defaultAgentFor = (pull: PullFacts, input: Inputs): LiveAgent | undefined => {
+  const wanted = input.settings.defaultAgent
+  if (wanted === undefined || !isMe(input.settings, pull.author)) return undefined
 
-  return undefined
+  return claimedAgent(wanted, input.agents)
+}
+
+const agentFor = (pull: PullFacts, role: Role, input: Inputs): LiveAgent | undefined => {
+  const claimed = claimFor(pull, role, input.records)
+  if (claimed !== undefined) return claimedAgent(claimed, input.agents)
+  if (role !== "author") return undefined
+
+  return input.agents.find((agent) => onBranch(agent, pull)) ?? defaultAgentFor(pull, input)
 }
 
 const claimFor = (pull: PullFacts, role: Role, records: Records): SessionName | undefined => {
@@ -124,7 +136,7 @@ const claimFor = (pull: PullFacts, role: Role, records: Records): SessionName | 
 
 const cardAgent = (pull: PullFacts, role: Role, input: Inputs): Agent | null => {
   const { records } = input
-  const live = agentFor(pull, role, records, input.agents)
+  const live = agentFor(pull, role, input)
   if (live !== undefined) return { session: live.name, working: live.working }
   const session = claimFor(pull, role, records)
 
@@ -281,7 +293,7 @@ const deliveryOf = (input: Inputs, entry: Considered): Handled => {
   const wanted = fresh.filter((item) => forMe(input.settings, sideOf(role), item) && !limited.has(item.key))
   const failedChecks = role === "author" && pull.checks === "failed" && input.records.known.get(pull.key) !== "failed"
   const pushed = newPush(input.records, pull, role)
-  const agent = agentFor(pull, role, input.records, input.agents)
+  const agent = agentFor(pull, role, input)
   const unwanted = fresh.filter((item) => !wanted.includes(item)).map((item) => item.key)
   const skipped = { pull, items: [...unwanted, pushKey(pull)] }
   const waiting = {

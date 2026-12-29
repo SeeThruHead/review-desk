@@ -264,6 +264,39 @@ describe("delivering what the other side wrote", () => {
     expect(reviewer.deliveries).toEqual([])
   })
 
+  it("hands the owner's pull request to the default agent only when no agent claimed it or is on its branch", () => {
+    const mine = pull(9, { author: lee, reviews: [review(dana, "approved", "")] })
+    const known: Records = { ...empty, known: new Map([[mine.key, "passed"]]) }
+    const heldByFixer: Records = {
+      ...known,
+      claims: new Map([[mine.key, SessionName.make("fixer")]]),
+      claimRoles: new Map([[mine.key, "author"]])
+    }
+    const lead = agent("lead", "main")
+    const reached = (records: Records, agents: ReadonlyArray<LiveAgent>) =>
+      plan({
+        settings: { ...authorDesk, defaultAgent: "t3:lead" },
+        facts: [mine],
+        records,
+        agents
+      }).deliveries.map((delivery) => delivery.agent.pane)
+
+    expect(reached(known, [lead])).toEqual(["t3:lead"])
+    expect(reached(known, [lead, agent("builder", "feature-9")])).toEqual(["t3:builder"])
+    expect(reached(heldByFixer, [lead, agent("fixer", "main")])).toEqual(["t3:fixer"])
+    expect(reached(known, [])).toEqual([])
+  })
+
+  it("never hands someone else's pull request to the default agent", () => {
+    const steps = plan({
+      settings: { ...reviewerDesk, areas: [], defaultAgent: "t3:lead" },
+      facts: [{ ...asked, reviews: [review(lee, "commented", "Look at this")] }],
+      records: { ...empty, known: new Map([[asked.key, "passed"]]) },
+      agents: [agent("lead", "main")]
+    })
+    expect(steps.deliveries).toEqual([])
+  })
+
   it("stops delivering a thread at the round limit and leaves it for a person", () => {
     const comments = [
       fromReviewer(1, "x"),

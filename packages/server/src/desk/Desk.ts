@@ -239,9 +239,14 @@ export class Desk extends Context.Service<
 
       const noRoster: Roster = { agents: [], reached: [], complete: false, prefixes: [] }
 
+      const configuredAgents = [
+        ...config.areas.map(areaAgent),
+        ...(config.defaultAgent === undefined ? [] : [config.defaultAgent])
+      ]
+
       const wantedAgents = repo.records.pipe(
-        Effect.map((records) => [...config.areas.map(areaAgent), ...records.claims.values()]),
-        Effect.orElseSucceed(() => config.areas.map(areaAgent))
+        Effect.map((records) => [...configuredAgents, ...records.claims.values()]),
+        Effect.orElseSucceed(() => configuredAgents)
       )
 
       const roster = wantedAgents.pipe(

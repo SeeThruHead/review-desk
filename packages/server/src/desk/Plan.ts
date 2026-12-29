@@ -1,7 +1,7 @@
 import type { Agent, Board, Card, Mention, Role, Routing } from "@review-desk/contract/Board.ts"
 import { type PrKey, SessionName, Text } from "@review-desk/contract/Ids.ts"
 import { type Me, attentionOf, issueMention, pullMention } from "@review-desk/domain/Attention.ts"
-import type { IssueFacts, PullFacts, Side } from "@review-desk/domain/Facts.ts"
+import type { IssueFacts, PullFacts, Review, Side } from "@review-desk/domain/Facts.ts"
 import { cardOf, threadState } from "@review-desk/domain/Lifecycle.ts"
 import { markerOf } from "@review-desk/domain/Protocol.ts"
 import { readyOrder, relationsOf } from "@review-desk/domain/Relations.ts"
@@ -12,7 +12,7 @@ import { pickAgent, targetFor } from "../agents/Targets.ts"
 import type { AgentTarget } from "../agents/Remote.ts"
 import { type Area, type DeskSettings, areaAgent } from "../config/DeskConfig.ts"
 import type { Records } from "../store/DeskRepo.ts"
-import { type Brief, type Item, routingBrief, updateMessage } from "./Messages.ts"
+import { type Brief, type Item, type Verdict, hasText, routingBrief, updateMessage } from "./Messages.ts"
 
 export type Settings = Pick<
   DeskSettings,
@@ -153,18 +153,28 @@ const touches = (area: Area, pull: PullFacts): boolean => {
 export const areaFor = (settings: Settings, pull: PullFacts): Area | undefined =>
   settings.areas.find((area) => area.repos.some((repo) => same(repo, pull.repo)) && touches(area, pull))
 
+const verdictOf = (review: Review): Verdict | null =>
+  review.state === "approved" || review.state === "changes_requested" ? review.state : null
+
 export const itemsOf = (pull: PullFacts): ReadonlyArray<Keyed> => [
-  ...pull.comments.map((comment) => ({ key: `c:${comment.id}`, comment, path: null, line: null })),
+  ...pull.comments.map((comment) => ({ key: `c:${comment.id}`, comment, path: null, line: null, verdict: null })),
   ...pull.reviews
-    .filter((review) => review.body.trim().length > 0)
     .map((review) => ({
       key: `r:${review.id}`,
       comment: { id: review.id, author: review.author, body: review.body, at: review.at, url: review.url },
       path: null,
-      line: null
-    })),
+      line: null,
+      verdict: verdictOf(review)
+    }))
+    .filter((item) => item.verdict !== null || hasText(item)),
   ...pull.threads.flatMap((thread) =>
-    thread.comments.map((comment) => ({ key: `t:${comment.id}`, comment, path: thread.path, line: thread.line }))
+    thread.comments.map((comment) => ({
+      key: `t:${comment.id}`,
+      comment,
+      path: thread.path,
+      line: thread.line,
+      verdict: null
+    }))
   )
 ]
 
@@ -175,18 +185,29 @@ const atLimit = (pull: PullFacts, limit: number): ReadonlySet<string> =>
       .flatMap((thread) => thread.comments.map((comment) => `t:${comment.id}`))
   )
 
-const forMe = (settings: Settings, side: Side, item: Keyed): boolean =>
-  Option.match(markerOf(item.comment.body), {
+const forMe = (settings: Settings, side: Side, item: Keyed): boolean => {
+  if (side === "reviewer" && !hasText(item)) return false
+
+  return Option.match(markerOf(item.comment.body), {
     onNone: () => !isMe(settings, item.comment.author) && isTrustedPerson(settings, item.comment.author),
     onSome: (marker) => marker.side !== side
   })
+}
 
 const plural = (count: number, word: string): string => (count === 1 ? `1 ${word}` : `${count} ${word}s`)
 
-export const deliveryNote = (comments: number, change: { readonly failedChecks: boolean; readonly pushed: boolean }) =>
+type Carried = {
+  readonly comments: number
+  readonly verdicts: number
+  readonly failedChecks: boolean
+  readonly pushed: boolean
+}
+
+export const deliveryNote = ({ comments, verdicts, failedChecks, pushed }: Carried) =>
   [
-    ...(change.failedChecks ? ["the CI failure"] : []),
-    ...(change.pushed ? ["the new commits"] : []),
+    ...(failedChecks ? ["the CI failure"] : []),
+    ...(pushed ? ["the new commits"] : []),
+    ...(verdicts > 0 ? [plural(verdicts, "review verdict")] : []),
     ...(comments > 0 ? [plural(comments, "comment")] : [])
   ].join(" and ")
 
@@ -283,7 +304,12 @@ const deliveryOf = (input: Inputs, entry: Considered): Handled => {
         pull,
         agent: { machine: agent.machine, pane: agent.pane },
         message: updateMessage(pull, role, wanted, { failedChecks, pushed }, brief(input.settings)),
-        note: `Sent ${deliveryNote(wanted.length, { failedChecks, pushed })}`,
+        note: `Sent ${deliveryNote({
+          comments: wanted.filter(hasText).length,
+          verdicts: wanted.filter((item) => item.verdict !== null).length,
+          failedChecks,
+          pushed
+        })}`,
         items: [...wanted.map((item) => item.key), ...(pushed ? [pushKey(pull)] : [])]
       }
     ],

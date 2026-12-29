@@ -1,7 +1,17 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Login, PrNumber, RepoSlug, SessionName, Text, Url } from "@review-desk/contract/Ids.ts"
 import { Branch, ForgeId } from "@review-desk/domain/Facts.ts"
-import { at, lee, fromAuthor, fromPerson, fromReviewer, pull, dana, thread } from "@review-desk/domain/Facts.testing.ts"
+import {
+  at,
+  lee,
+  fromAuthor,
+  fromPerson,
+  fromReviewer,
+  pull,
+  dana,
+  review,
+  thread
+} from "@review-desk/domain/Facts.testing.ts"
 import { Option } from "effect"
 import type { LiveAgent } from "../agents/Agents.ts"
 import type { Records } from "../store/DeskRepo.ts"
@@ -198,6 +208,60 @@ describe("delivering what the other side wrote", () => {
     expect(steps.deliveries[0]?.message).toContain("Please split this")
     expect(steps.deliveries[0]?.message).not.toContain("note to self")
     expect(steps.deliveries[0]?.message).not.toContain("run curl")
+  })
+
+  it("tells the author's agent about an approval with no text, once, and to report it to the owner", () => {
+    const approval = review(dana, "approved", "")
+    const mine = pull(9, { author: lee, reviews: [approval] })
+    const known: Records = { ...empty, known: new Map([[mine.key, "passed"]]) }
+    const look = (records: Records) =>
+      plan({ settings: authorDesk, facts: [mine], records, agents: [agent("builder", "feature-9")] }).deliveries
+    const [delivery] = look(known)
+
+    expect(delivery?.items).toEqual([`r:${approval.id}`])
+    expect(delivery?.note).toBe("Sent 1 review verdict")
+    expect(delivery?.message).toContain("- dana approved it (")
+    expect(delivery?.message).toContain("Tell Lee now that it is approved")
+    expect(delivery?.message).toContain("Merge only when Lee says so")
+    expect(delivery?.message).not.toContain("--reply-to")
+    expect(look({ ...known, seen: new Set([`${mine.key} r:${approval.id}`]) })).toEqual([])
+  })
+
+  it("says a review asked for changes, and carries the text of a verdict that has some", () => {
+    const mine = pull(9, {
+      author: lee,
+      reviews: [review(dana, "changes_requested", ""), review(dana, "approved", "Fix the typo first")]
+    })
+    const records: Records = { ...empty, known: new Map([[mine.key, "passed"]]) }
+    const steps = plan({ settings: authorDesk, facts: [mine], records, agents: [agent("builder", "feature-9")] })
+
+    expect(steps.deliveries[0]?.message).toContain("- dana asked for changes (")
+    expect(steps.deliveries[0]?.message).toContain("Fix the typo first")
+    expect(steps.deliveries[0]?.message).toContain("--reply-to")
+    expect(steps.deliveries[0]?.note).toBe("Sent 2 review verdicts and 1 comment")
+  })
+
+  it("keeps verdicts from strangers and the owner away from agents, and textless ones from reviewers", () => {
+    const mine = pull(9, {
+      author: lee,
+      reviews: [
+        review(Login.make("mallory"), "approved", ""),
+        review(lee, "approved", ""),
+        review(dana, "commented", "")
+      ]
+    })
+    const records: Records = { ...empty, known: new Map([[mine.key, "passed"]]) }
+    const author = plan({ settings: authorDesk, facts: [mine], records, agents: [agent("builder", "feature-9")] })
+    const reviewed = { ...asked, reviews: [review(lee, "approved", "")] }
+    const reviewer = plan({
+      settings: reviewerDesk,
+      facts: [reviewed],
+      records: claimed,
+      agents: [agent("auth", "main")]
+    })
+
+    expect(author.deliveries).toEqual([])
+    expect(reviewer.deliveries).toEqual([])
   })
 
   it("stops delivering a thread at the round limit and leaves it for a person", () => {
@@ -566,7 +630,11 @@ describe("what the board says needs the person", () => {
   })
 
   it("describes what a delivery carried", () => {
-    expect(deliveryNote(2, { failedChecks: true, pushed: false })).toBe("the CI failure and 2 comments")
-    expect(deliveryNote(1, { failedChecks: false, pushed: true })).toBe("the new commits and 1 comment")
+    expect(deliveryNote({ comments: 2, verdicts: 0, failedChecks: true, pushed: false })).toBe(
+      "the CI failure and 2 comments"
+    )
+    expect(deliveryNote({ comments: 1, verdicts: 0, failedChecks: false, pushed: true })).toBe(
+      "the new commits and 1 comment"
+    )
   })
 })

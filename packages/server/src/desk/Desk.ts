@@ -310,6 +310,14 @@ export class Desk extends Context.Service<
           { discard: true }
         )
         yield* Effect.forEach(
+          steps.remember,
+          (entry) =>
+            repo
+              .remember(entry.pull.key, entry.checks ?? entry.pull.checks, entry.items)
+              .pipe(Effect.catch((error) => Effect.logWarning(error.message))),
+          { discard: true }
+        )
+        yield* Effect.forEach(
           steps.deliveries,
           (delivery) =>
             agents.prompt(delivery.agent, delivery.message).pipe(
@@ -326,14 +334,6 @@ export class Desk extends Context.Service<
                 )
               )
             ),
-          { discard: true }
-        )
-        yield* Effect.forEach(
-          steps.remember,
-          (entry) =>
-            repo
-              .remember(entry.pull.key, entry.checks ?? entry.pull.checks, entry.items)
-              .pipe(Effect.catch((error) => Effect.logWarning(error.message))),
           { discard: true }
         )
       })
